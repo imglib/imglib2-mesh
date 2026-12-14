@@ -47,7 +47,7 @@ public class RamerDouglasPeucker
 			douglasPeucker( contour, 0, contour.size(), epsilon, out );
 			simplifiedSlice.add( out );
 		}
-		return new Slice( simplifiedSlice );
+		return new Slice( simplifiedSlice, slice.z() );
 	}
 
 	/**

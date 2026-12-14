@@ -169,7 +169,7 @@ public class ZSlicer
 			int k = 0;
 			for ( final Integer t : active )
 				crossing[ k++ ] = t;
-			slices.set( i, new Slice( process( mesh, crossing, 0, k, zr, eps ) ) );
+			slices.set( i, new Slice( process( mesh, crossing, 0, k, zr, eps ), zr ) );
 		}
 		return slices;
 	}
@@ -304,7 +304,7 @@ public class ZSlicer
 			intersecting.add( ( int ) f );
 		}
 		final List< Contour > contours = process( mesh, intersecting.toArray(), 0, intersecting.size(), zr, eps );
-		return new Slice( contours );
+		return new Slice( contours, zr );
 	}
 
 	private static IllegalStateException noCloseException( final long edge, final int chainSize, final double zr )

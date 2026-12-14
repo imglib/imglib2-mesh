@@ -156,6 +156,9 @@ public class ExamplesTest
 		// Cross-sections at given Z positions.
 		final List< Slice > slices = ZSlicer.slices( mesh, new double[] { 12, 16, 20 }, 1.0 );
 		assertEquals( 3, slices.size() );
+		// The planes are snapped to odd multiples of eps = 4e-4, and the
+		// rounded position is available on the slice.
+		assertEquals( 12.0004, slices.get( 0 ).z(), 1e-9 );
 
 		// Rasterize back into a binary image.
 		final Img< BitType > voxels = EuclideanDistanceVoxelization.voxelize( mesh );

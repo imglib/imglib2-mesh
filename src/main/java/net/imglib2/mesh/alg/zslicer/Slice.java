@@ -53,10 +53,26 @@ public class Slice implements Collection< Contour >
 
 	private final List< Contour > contours;
 
-	Slice( final Collection< Contour > contours )
+	private final double z;
+
+	Slice( final Collection< Contour > contours, final double z )
 	{
 		this.contours = new ArrayList<>( contours );
 		this.contours.sort( Comparator.comparing( Contour::area ).reversed() );
+		this.z = z;
+	}
+
+	/**
+	 * Returns the Z position of the plane that generated this slice. It is
+	 * snapped to an odd multiple of <code>eps</code> so that no mesh vertex
+	 * lies exactly on it; it may differ from the requested Z position by up to
+	 * <code>2 * eps</code>.
+	 *
+	 * @return the rounded Z position of this slice.
+	 */
+	public double z()
+	{
+		return z;
 	}
 
 	@Override
