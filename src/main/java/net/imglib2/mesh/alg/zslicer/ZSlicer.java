@@ -50,8 +50,9 @@ import net.imglib2.mesh.util.SortBy;
  * Slice a mesh by a Z plane. Only works for meshes that are two-manifold
  * (otherwise contours are not closed).
  * <p>
- * Round vertices positions and plane position to even and odd multiples of a
- * small fraction of the mesh size, so that they don't intersect. Build contours
+ * Round the Z coordinates of vertices and the plane position to even and odd
+ * multiples of a small fraction of the mesh size, so that they don't intersect.
+ * Build contours
  * by iterating from an intersecting edge to the adjacent one, with a determined
  * orientation (CCW for interior contours). The contours returned "know" whether
  * they limit the interior or exterior of the mesh.
@@ -312,12 +313,12 @@ public class ZSlicer
 		final long v1 = mesh.triangles().vertex1( id );
 		final long v2 = mesh.triangles().vertex2( id );
 
-		final double x0 = mround( mesh.vertices().x( v0 ), eps, 2, 0 );
-		final double x1 = mround( mesh.vertices().x( v1 ), eps, 2, 0 );
-		final double x2 = mround( mesh.vertices().x( v2 ), eps, 2, 0 );
-		final double y0 = mround( mesh.vertices().y( v0 ), eps, 2, 0 );
-		final double y1 = mround( mesh.vertices().y( v1 ), eps, 2, 0 );
-		final double y2 = mround( mesh.vertices().y( v2 ), eps, 2, 0 );
+		final double x0 = mesh.vertices().x( v0 );
+		final double x1 = mesh.vertices().x( v1 );
+		final double x2 = mesh.vertices().x( v2 );
+		final double y0 = mesh.vertices().y( v0 );
+		final double y1 = mesh.vertices().y( v1 );
+		final double y2 = mesh.vertices().y( v2 );
 		final double z0 = mround( mesh.vertices().z( v0 ), eps, 2, 0 );
 		final double z1 = mround( mesh.vertices().z( v1 ), eps, 2, 0 );
 		final double z2 = mround( mesh.vertices().z( v2 ), eps, 2, 0 );
@@ -333,7 +334,7 @@ public class ZSlicer
 		MeshUtil.cross( 0, 0, 1., nx, ny, nz, cross );
 
 		/*
-		 * Because we shifted the vertices position and the intersecting plane
+		 * Because we shifted the vertices Z and the intersecting plane
 		 * position, we are sure we are not crossing any vertex.
 		 *
 		 * Crossing two edges, but what ones?
