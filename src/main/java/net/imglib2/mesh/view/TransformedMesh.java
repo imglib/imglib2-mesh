@@ -6,7 +6,7 @@ import net.imglib2.mesh.Mesh;
 import net.imglib2.mesh.Triangles;
 import net.imglib2.mesh.Vertex;
 import net.imglib2.mesh.Vertices;
-import net.imglib2.mesh.impl.naive.NaiveDoubleMesh;
+import net.imglib2.mesh.impl.nio.BufferMesh;
 import net.imglib2.realtransform.AffineTransform3D;
 
 /**
@@ -55,23 +55,24 @@ public class TransformedMesh implements Mesh
 	}
 
 	/**
-	 * Returns a new mesh with the transform of the view applied to a copy of
-	 * the source mesh, in double precision.
+	 * Returns a new mesh with the transform applied to a copy of the source
+	 * mesh. Positions and normals are computed in double precision then stored
+	 * as floats, as everywhere in {@link BufferMesh}.
 	 *
 	 * @param in
 	 *            the mesh to transform.
 	 * @param transform
 	 *            the affine transform to apply.
-	 * @return a new {@link NaiveDoubleMesh}.
+	 * @return a new pre-sized {@link BufferMesh}.
 	 */
-	public static NaiveDoubleMesh copy( final Mesh in, final AffineTransform3D transform )
+	public static BufferMesh copy( final Mesh in, final AffineTransform3D transform )
 	{
 		final double[] m = transform.getRowPackedCopy();
 		final double[][] invT = inverseTranspose( m );
 
 		final Vertices srcV = in.vertices();
 		final Triangles srcT = in.triangles();
-		final NaiveDoubleMesh out = new NaiveDoubleMesh();
+		final BufferMesh out = new BufferMesh( ( int ) srcV.size(), ( int ) srcT.sizel() );
 		final double[] p = new double[ 3 ];
 		final double[] nrm = new double[ 3 ];
 		for ( long v = 0; v < srcV.size(); v++ )
@@ -84,7 +85,8 @@ public class TransformedMesh implements Mesh
 			nrm[ 1 ] = srcV.ny( v );
 			nrm[ 2 ] = srcV.nz( v );
 			applyInverseTranspose( invT, nrm, nrm );
-			out.vertices().add( p[ 0 ], p[ 1 ], p[ 2 ], nrm[ 0 ], nrm[ 1 ], nrm[ 2 ], srcV.u( v ), srcV.v( v ) );
+			out.vertices().addf( ( float ) p[ 0 ], ( float ) p[ 1 ], ( float ) p[ 2 ], ( float ) nrm[ 0 ],
+					( float ) nrm[ 1 ], ( float ) nrm[ 2 ], srcV.uf( v ), srcV.vf( v ) );
 		}
 		final double[] n = new double[ 3 ];
 		for ( long t = 0; t < srcT.sizel(); t++ )
@@ -93,7 +95,8 @@ public class TransformedMesh implements Mesh
 			n[ 1 ] = srcT.ny( t );
 			n[ 2 ] = srcT.nz( t );
 			applyInverseTranspose( invT, n, n );
-			out.triangles().add( srcT.vertex0( t ), srcT.vertex1( t ), srcT.vertex2( t ), n[ 0 ], n[ 1 ], n[ 2 ] );
+			out.triangles().addf( srcT.vertex0( t ), srcT.vertex1( t ), srcT.vertex2( t ),
+					( float ) n[ 0 ], ( float ) n[ 1 ], ( float ) n[ 2 ] );
 		}
 		return out;
 	}
