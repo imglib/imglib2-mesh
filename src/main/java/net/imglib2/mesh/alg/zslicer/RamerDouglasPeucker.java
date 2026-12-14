@@ -112,24 +112,9 @@ public class RamerDouglasPeucker
 		}
 		else
 		{
-			if ( ( end - start ) > 0 )
-			{
-				out.add( in.x( start ), in.y( start ), in.nx( start ), in.ny( start ) );
+			out.add( in.x( start ), in.y( start ), in.nx( start ), in.ny( start ) );
+			if ( end > start )
 				out.add( in.x( end ), in.y( end ), in.nx( end ), in.ny( end ) );
-			}
-			else
-			{
-				// Compute mean normals.
-				double sumnx = 0.;
-				double sumny = 0.;
-				for ( int i = start; i < end; i++ )
-				{
-					sumnx += in.nx( i );
-					sumny += in.ny( i );
-				}
-				final int n = ( end - start );
-				out.add( in.x( start ), in.y( start ), sumnx / n, sumny / n );
-			}
 		}
 	}
 
