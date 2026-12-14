@@ -35,7 +35,6 @@ import static net.imglib2.mesh.util.MeshUtil.mround;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.List;
 
 import gnu.trove.list.array.TDoubleArrayList;
@@ -187,7 +186,7 @@ public class ZSlicer
 	{
 
 		// Deal with intersecting triangle.
-		final LinkedList< Segment > segments = new LinkedList<>();
+		final ArrayList< Segment > segments = new ArrayList<>();
 		for ( int i = start; i < end; i++ )
 		{
 			final int id = indices[ i ];
@@ -203,7 +202,7 @@ public class ZSlicer
 		final List< Contour > contours = new ArrayList<>();
 		while ( !segments.isEmpty() )
 		{
-			final Segment first = segments.pop();
+			final Segment first = segments.remove( 0 );
 			if ( segments.isEmpty() )
 				break;
 
