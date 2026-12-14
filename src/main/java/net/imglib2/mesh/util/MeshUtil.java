@@ -78,6 +78,9 @@ public class MeshUtil
 	 * Builds a unique id for an edge between the two specified vertices. Such
 	 * an edge is undirected; the edge v1-&gt;v2 and v2-&gt;v1 have the the same
 	 * id.
+	 * <p>
+	 * The two vertex ids are packed in the two halves of the returned long, so
+	 * vertex ids must be smaller than 2<sup>32</sup>.
 	 *
 	 * @param v1
 	 *            the id of the first vertex.
