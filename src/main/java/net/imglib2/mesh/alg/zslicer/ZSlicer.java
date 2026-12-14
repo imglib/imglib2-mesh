@@ -33,6 +33,7 @@ import static net.imglib2.mesh.util.MeshUtil.minZ;
 import static net.imglib2.mesh.util.MeshUtil.mround;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -104,7 +105,39 @@ public class ZSlicer
 			minZs[ t ] = minZ( vertices, v0, v1, v2, eps );
 			maxZs[ t ] = maxZ( vertices, v0, v1, v2, eps );
 		}
-		final int[] byMinZ = SortArray.quicksort( minZs );
+		/*
+		 * Sort triangles by minZ. The rounded minZ sits exactly on the eps
+		 * grid, so the pair ( grid index, triangle id ) packs into one long and
+		 * sorts with the primitive Arrays.sort. This brings an order of
+		 * magnitude faster than an indirect quicksort. Grid indices beyond 32
+		 * bits fall back to the indirect quicksort.
+		 */
+		final long[] keys = new long[ nT ];
+		boolean wideRange = false;
+		for ( int t = 0; t < nT; t++ )
+		{
+			final long y = Math.round( minZs[ t ] / ( 2 * eps ) );
+			if ( y > Integer.MAX_VALUE || y < Integer.MIN_VALUE )
+			{
+				wideRange = true;
+				break;
+			}
+			keys[ t ] = ( y << 32 ) | ( t & 0xffffffffL );
+		}
+		final int[] byMinZ = new int[ nT ];
+		if ( wideRange )
+		{
+			System.arraycopy( SortArray.quicksort( minZs ), 0, byMinZ, 0, nT );
+		}
+		else
+		{
+			Arrays.sort( keys );
+			for ( int t = 0; t < nT; t++ )
+			{
+				byMinZ[ t ] = ( int ) keys[ t ];
+				minZs[ t ] = ( keys[ t ] >> 32 ) * 2 * eps;
+			}
+		}
 
 		// Active set: triangle ids in a heap ordered by maxZ.
 		final PriorityQueue< Integer > active = new PriorityQueue<>( Math.max( 1, nT ),
