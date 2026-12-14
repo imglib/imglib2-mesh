@@ -60,6 +60,12 @@ import net.imglib2.mesh.util.SortArray;
  * <p>
  * Inspired from
  * https://github.com/rminetto/slicing/blob/main/code-python/slicer.py#L377
+ * <p>
+ * Limits: vertex and triangle indices are handled as 32-bit integers (all
+ * mesh implementations store indices as <code>int</code>), so meshes with
+ * more than 2<sup>31</sup> vertices or triangles are not supported. Mesh
+ * utility methods such as {@link MeshUtil#edgeID(int, int)} pack indices
+ * into a <code>long</code>, capping the vertex count at 2<sup>32</sup>.
  *
  * @author Jean-Yves Tinevez
  *
