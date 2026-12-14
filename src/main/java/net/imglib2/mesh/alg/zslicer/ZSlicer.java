@@ -223,10 +223,6 @@ public class ZSlicer
 			Segment match = new Segment( Double.NaN, Double.NaN, first.eb, -1, Double.NaN, Double.NaN );
 			final long endEdge = first.ea;
 
-			// To determine interior vs exterior.
-			double minX = first.xa;
-			int minXIndex = 0;
-
 			// Grow contour.
 			while ( !isClosed )
 			{
@@ -240,12 +236,6 @@ public class ZSlicer
 				nx.add( segment.nx );
 				ny.add( segment.ny );
 
-				if ( segment.xa < minX )
-				{
-					minX = segment.xa;
-					minXIndex = x.size() - 1;
-				}
-
 				match = new Segment( Double.NaN, Double.NaN, segment.eb, -1, Double.NaN, Double.NaN );
 				if ( segment.eb == endEdge )
 					isClosed = true;
@@ -255,8 +245,11 @@ public class ZSlicer
 			if ( x.size() < 3 )
 				continue;
 
-			// Interior or exterior?
-			final boolean isInterior = nx.getQuick( minXIndex ) < 0;
+			/*
+			 * Outer contours are traversed CCW (positive signed area) when the
+			 * mesh normals point outward; contours bordering a hole are CW.
+			 */
+			final boolean isInterior = Contour.signedArea( x, y ) > 0;
 
 			// Add it to the slice.
 			contours.add( new Contour( x, y, nx, ny, isInterior ) );

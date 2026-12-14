@@ -69,6 +69,11 @@ public final class Contour
 		this.ny.add( ny );
 	}
 
+	/**
+	 * Whether this contour limits the mesh interior: {@code true} for the
+	 * outer contour(s) of the cross-section, {@code false} for contours
+	 * bordering a hole.
+	 */
 	public boolean isInterior()
 	{
 		return isInterior;
@@ -128,7 +133,7 @@ public final class Contour
 		return Math.abs( signedArea( x, y ) );
 	}
 
-	private static final double signedArea( final TDoubleArrayList x, final TDoubleArrayList y )
+	static final double signedArea( final TDoubleArrayList x, final TDoubleArrayList y )
 	{
 		final int n = x.size();
 		double a = 0.0;
