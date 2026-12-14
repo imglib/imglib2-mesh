@@ -33,9 +33,9 @@ import static net.imglib2.mesh.util.MeshUtil.minZ;
 import static net.imglib2.mesh.util.MeshUtil.mround;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.PriorityQueue;
 
 import gnu.trove.list.array.TDoubleArrayList;
 import gnu.trove.list.array.TIntArrayList;
@@ -44,7 +44,6 @@ import net.imglib2.mesh.Triangles;
 import net.imglib2.mesh.Vertices;
 import net.imglib2.mesh.util.MeshUtil;
 import net.imglib2.mesh.util.SortArray;
-import net.imglib2.mesh.util.SortBy;
 
 /**
  * Slice a mesh by a Z plane. Only works for meshes that are two-manifold
@@ -81,89 +80,63 @@ public class ZSlicer
 			zrs[ i ] = mround( zs[ i ], eps, 2, 1 );
 
 		/*
-		 * We want to collect the indices of the triangles which minZ is below
-		 * zr and maxZ above zr. Because we have to do it for several Zs, it is
-		 * worth not iterating through all the triangles every time. The
-		 * solution here resembles a convoluted set intersection.
-		 *
-		 * We sort the triangles by minZ, and perform a binary search to find
-		 * the indices of the triangles which minZ is lower than zr (0 -> k1).
-		 * Then we sort the resulting indices by maxZ this time, and perform a
-		 * binary search to find within these indices the ones that have a maxZ
-		 * higher than zr (k2 -> k1).
-		 *
-		 * After this we have an indices array, and a lower and higher bound
-		 * inside this array of triangle that cross the plane zr.
+		 * A triangle crosses the plane at zr when its (rounded) minZ is below
+		 * zr and its maxZ above zr. We collect the crossing triangles of all
+		 * planes with a sweep: planes are processed in ascending order,
+		 * triangles join the active set when the sweep passes their minZ and
+		 * leave it when it passes their maxZ. The active set is a heap
+		 * ordered by maxZ, so the total cost is O( N log N ), plus O( k ) per
+		 * plane to iterate the k triangles that actually cross it.
 		 */
 
 		// Collect minZ & maxZ of vertices.
 		final Triangles triangles = mesh.triangles();
 		final Vertices vertices = mesh.vertices();
+		final int nT = triangles.size();
 
-		final double[] minZs = new double[ triangles.size() ];
-		final double[] maxZs = new double[ triangles.size() ];
-		for ( int t = 0; t < triangles.size(); t++ )
+		final double[] minZs = new double[ nT ];
+		final double[] maxZs = new double[ nT ];
+		for ( int t = 0; t < nT; t++ )
 		{
 			final long v0 = triangles.vertex0( t );
 			final long v1 = triangles.vertex1( t );
 			final long v2 = triangles.vertex2( t );
-
-			final double minZ = minZ( vertices, v0, v1, v2, eps );
-			minZs[ t ] = minZ;
-			final double maxZ = maxZ( vertices, v0, v1, v2, eps );
-			maxZs[ t ] = maxZ;
+			minZs[ t ] = minZ( vertices, v0, v1, v2, eps );
+			maxZs[ t ] = maxZ( vertices, v0, v1, v2, eps );
 		}
-		final int[] indexMin = SortArray.quicksort( minZs );
-		final int[] indices = new int[ indexMin.length ];
+		final int[] byMinZ = SortArray.quicksort( minZs );
+
+		// Active set: triangle ids in a heap ordered by maxZ.
+		final PriorityQueue< Integer > active = new PriorityQueue<>( Math.max( 1, nT ),
+				( a, b ) -> Double.compare( maxZs[ a ], maxZs[ b ] ) );
 
 		/*
-		 * Now minZs is sorted by increasing values, and indexMin contains the
-		 * index of triangles in the sorted array. For instance the triangle
-		 * with the smallest minZ (first in the minZs array) as an id equal to
-		 * indexMin[0].
+		 * Planes must be processed in ascending order; the caller's order is
+		 * preserved in the output.
 		 */
-
-		/*
-		 * Build sets of intersecting triangles for each z plane.
-		 */
+		final int[] order = SortArray.quicksort( zrs.clone() );
+		final int[] crossing = new int[ nT ];
 		final List< Slice > slices = new ArrayList<>( zrs.length );
 		for ( int i = 0; i < zrs.length; i++ )
+			slices.add( null );
+
+		int next = 0;
+		for ( final int i : order )
 		{
 			final double zr = zrs[ i ];
-
-			// All triangles with minZ < zr
-			int k1 = Arrays.binarySearch( minZs, zr );
-			if ( k1 < 0 )
-				k1 = -( k1 + 1 );
-
-			// Write these indices into an array (so that we do not change
-			// minZs).
-			System.arraycopy( indexMin, 0, indices, 0, k1 );
-
 			/*
-			 * All the triangles with id indices[0], ... indices[jmin-1] (jmin
-			 * is not included, either equal or larger than zr) have a minZ
-			 * below zr.
-			 *
-			 * Now: search among those triangles what ones have a maxZ larger
-			 * than zr. We will sort indexMin[0 -> jmin] by maxZ.
+			 * NB: minZs is sorted in place by the quicksort above, so minZs[
+			 * next ] is the next smallest minZ, owned by byMinZ[ next ].
 			 */
+			while ( next < nT && minZs[ next ] < zr )
+				active.add( byMinZ[ next++ ] );
+			while ( !active.isEmpty() && maxZs[ active.peek() ] <= zr )
+				active.poll();
 
-			// Sort indices by the maxZ of the triangle they point to.
-			SortBy.sortBy( indices, maxZs, 0, k1 - 1 );
-
-			// Search the closest z.
-			int k2 = SortBy.binarySearch( indices, maxZs, 0, k1, zr );
-			if ( k2 < 0 )
-				k2 = -( k2 + 1 );
-
-			/*
-			 * All the triangles with id indices[k2], ... indices[k1-1] have a
-			 * minZ below zr and a maxZ above zr.
-			 */
-
-			final List< Contour > contours = process( mesh, indices, k2, k1, zr, eps );
-			slices.add( new Slice( contours ) );
+			int k = 0;
+			for ( final Integer t : active )
+				crossing[ k++ ] = t;
+			slices.set( i, new Slice( process( mesh, crossing, 0, k, zr, eps ) ) );
 		}
 		return slices;
 	}
@@ -237,7 +210,7 @@ public class ZSlicer
 				nx.add( segment.nx );
 				ny.add( segment.ny );
 
-				match = new Segment( Double.NaN, Double.NaN, segment.eb, -1, Double.NaN, Double.NaN );
+					match = new Segment( Double.NaN, Double.NaN, segment.eb, -1, Double.NaN, Double.NaN );
 				if ( segment.eb == endEdge )
 					isClosed = true;
 			}
