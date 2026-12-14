@@ -28,19 +28,15 @@
  */
 package net.imglib2.mesh;
 
-import net.imglib2.mesh.alg.InertiaTensor;
 import org.apache.commons.math3.geometry.euclidean.threed.Vector3D;
-
-import net.imglib2.RealPoint;
-import net.imglib2.mesh.alg.hull.ConvexHull;
-import net.imglib2.mesh.util.MeshUtil;
 import org.apache.commons.math3.linear.BlockRealMatrix;
 import org.apache.commons.math3.linear.EigenDecomposition;
-import org.apache.commons.math3.linear.MatrixUtils;
 import org.apache.commons.math3.linear.RealMatrix;
 
-import java.util.ArrayList;
-import java.util.List;
+import net.imglib2.RealPoint;
+import net.imglib2.mesh.alg.InertiaTensor;
+import net.imglib2.mesh.alg.hull.ConvexHull;
+import net.imglib2.mesh.util.MeshUtil;
 
 /**
  * Static utilities that compute various shape descriptors of a mesh.
@@ -380,7 +376,7 @@ public class MeshStats
 	private static double elongation(double major, double minor) {
 		// Ensure elongation contained in [0, 1]
 		if (minor > major) {
-			double tmp = minor;
+			final double tmp = minor;
 			minor = major;
 			major = tmp;
 		}
@@ -463,7 +459,7 @@ public class MeshStats
 		final double b = Math.pow(g * l2 * l2 / Math.sqrt(l1 * l3), 1 / 5d);
 		final double c = Math.pow(g * l3 * l3 / Math.sqrt(l1 * l2), 1 / 5d);
 
-		double volumeEllipsoid = (4 / 3d * Math.PI * a * b * c);
+		final double volumeEllipsoid = (4 / 3d * Math.PI * a * b * c);
 
 		return volume(input) / volumeEllipsoid;
 	}

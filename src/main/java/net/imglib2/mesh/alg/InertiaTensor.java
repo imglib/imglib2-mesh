@@ -28,7 +28,6 @@
  */
 package net.imglib2.mesh.alg;
 
-import net.imglib2.mesh.Meshes;
 import org.apache.commons.math3.geometry.euclidean.threed.Vector3D;
 import org.apache.commons.math3.linear.BlockRealMatrix;
 import org.apache.commons.math3.linear.RealMatrix;

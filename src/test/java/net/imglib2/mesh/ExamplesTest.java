@@ -138,7 +138,7 @@ public class ExamplesTest
 
 		// Split into connected components.
 		int components = 0;
-		for ( final BufferMesh part : Meshes.connectedComponents( mesh ) )
+		for ( @SuppressWarnings( "unused" ) final BufferMesh part : Meshes.connectedComponents( mesh ) )
 			components++;
 		assertEquals( 1, components );
 
