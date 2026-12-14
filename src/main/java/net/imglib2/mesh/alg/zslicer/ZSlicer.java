@@ -48,7 +48,8 @@ import net.imglib2.mesh.util.SortBy;
 
 /**
  * Slice a mesh by a Z plane. Only works for meshes that are two-manifold
- * (otherwise contours are not closed).
+ * (otherwise contours are not closed): an {@link IllegalStateException} is
+ * thrown if a contour fails to close.
  * <p>
  * Round the Z coordinates of vertices and the plane position to even and odd
  * multiples of a small fraction of the mesh size, so that they don't intersect.
@@ -205,7 +206,7 @@ public class ZSlicer
 		{
 			final Segment first = segments.remove( 0 );
 			if ( segments.isEmpty() )
-				break;
+				throw noCloseException( first.eb, 1, zr );
 
 			// Contour coordinates.
 			final TDoubleArrayList x = new TDoubleArrayList();
@@ -228,7 +229,7 @@ public class ZSlicer
 			{
 				final int i = Collections.binarySearch( segments, match );
 				if ( i < 0 )
-					break; // Did not find a match, stop contour growth.
+					throw noCloseException( match.ea, x.size(), zr );
 
 				final Segment segment = segments.remove( i );
 				x.add( segment.xa );
@@ -298,6 +299,12 @@ public class ZSlicer
 		}
 		final List< Contour > contours = process( mesh, intersecting.toArray(), 0, intersecting.size(), zr, eps );
 		return new Slice( contours );
+	}
+
+	private static IllegalStateException noCloseException( final long edge, final int chainSize, final double zr )
+	{
+		return new IllegalStateException( "No segment starts on edge " + edge + ": contour chain of " + chainSize
+				+ " segments fails to close at Z = " + zr + ". The mesh is probably not two-manifold." );
 	}
 
 	private static Segment triangleIntersection( final Mesh mesh, final long id, final double z, final double eps )
