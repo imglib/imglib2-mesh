@@ -1,4 +1,4 @@
-package net.imglib2.mesh.alg;
+package net.imglib2.mesh.alg.zslicer;
 
 import java.util.Arrays;
 import java.util.List;
