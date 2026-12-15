@@ -42,7 +42,7 @@ import net.imglib2.mesh.util.SortTrove;
 
 /**
  * Class that represents the intersection of a closed 3D mesh (manifold and
- * two-manifold) with a plane. The slice is made of a collection of several
+ * two-manifold) with a XY plane. The slice is made of a collection of several
  * closed {@link Contour}s. They are sorted by decreasing area.
  *
  * @author Jean-Yves Tinevez
