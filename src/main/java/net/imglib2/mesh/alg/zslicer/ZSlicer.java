@@ -28,8 +28,6 @@
  */
 package net.imglib2.mesh.alg.zslicer;
 
-import static net.imglib2.mesh.util.MeshUtil.maxZ;
-import static net.imglib2.mesh.util.MeshUtil.minZ;
 import static net.imglib2.mesh.util.MeshUtil.mround;
 
 import java.util.ArrayList;
@@ -39,7 +37,6 @@ import java.util.List;
 import java.util.PriorityQueue;
 
 import gnu.trove.list.array.TDoubleArrayList;
-import gnu.trove.list.array.TIntArrayList;
 import net.imglib2.mesh.Mesh;
 import net.imglib2.mesh.Triangles;
 import net.imglib2.mesh.Vertices;
@@ -53,19 +50,18 @@ import net.imglib2.mesh.util.SortArray;
  * <p>
  * Round the Z coordinates of vertices and the plane position to even and odd
  * multiples of a small fraction of the mesh size, so that they don't intersect.
- * Build contours
- * by iterating from an intersecting edge to the adjacent one, with a determined
- * orientation (CCW for interior contours). The contours returned "know" whether
- * they limit the interior or exterior of the mesh.
+ * Build contours by iterating from an intersecting edge to the adjacent one,
+ * with a determined orientation (CCW for interior contours). The contours
+ * returned "know" whether they limit the interior or exterior of the mesh.
  * <p>
  * Inspired from
  * https://github.com/rminetto/slicing/blob/main/code-python/slicer.py#L377
  * <p>
- * Limits: vertex and triangle indices are handled as 32-bit integers (all
- * mesh implementations store indices as <code>int</code>), so meshes with
- * more than 2<sup>31</sup> vertices or triangles are not supported. Mesh
- * utility methods such as {@link MeshUtil#edgeID(int, int)} pack indices
- * into a <code>long</code>, capping the vertex count at 2<sup>32</sup>.
+ * Limits: vertex and triangle indices are handled as 32-bit integers (all mesh
+ * implementations store indices as <code>int</code>), so meshes with more than
+ * 2<sup>31</sup> vertices or triangles are not supported. Mesh utility methods
+ * such as {@link MeshUtil#edgeID(int, int)} pack indices into a
+ * <code>long</code>, capping the vertex count at 2<sup>32</sup>.
  *
  * @author Jean-Yves Tinevez
  *
@@ -80,85 +76,216 @@ public class ZSlicer
 
 		/*
 		 * Slice plane Z positions to odd multiples of eps.
+		 * 
+		 * From the mround formula, plane j sits at ( 2 * pg[ j ] + 1 ) * eps
+		 * with pg an exact integer: a triangle whose ( even ) grid indices span
+		 * [ minGrid, maxGrid ] crosses it iff minGrid <= pg[ j ] < maxGrid. The
+		 * culling below is pure integer arithmetic, organized as per-plane
+		 * buckets: one pass counts the crossings per plane, one pass scatters
+		 * the triangle ids into the buckets, and each plane processes its own
+		 * bucket. No sorting of the triangles is involved.
 		 */
 		final double eps = EPS * zScale;
-		final double[] zrs = new double[ zs.length ];
-		for ( int i = 0; i < zs.length; i++ )
-			zrs[ i ] = mround( zs[ i ], eps, 2, 1 );
-
-		/*
-		 * A triangle crosses the plane at zr when its (rounded) minZ is below
-		 * zr and its maxZ above zr. We collect the crossing triangles of all
-		 * planes with a sweep: planes are processed in ascending order,
-		 * triangles join the active set when the sweep passes their minZ and
-		 * leave it when it passes their maxZ. The active set is a heap
-		 * ordered by maxZ, so the total cost is O( N log N ), plus O( k ) per
-		 * plane to iterate the k triangles that actually cross it.
-		 */
-
-		// Collect minZ & maxZ of vertices.
-		final Triangles triangles = mesh.triangles();
-		final Vertices vertices = mesh.vertices();
-		final int nT = triangles.size();
-
-		final double[] minZs = new double[ nT ];
-		final double[] maxZs = new double[ nT ];
-		for ( int t = 0; t < nT; t++ )
+		final int nP = zs.length;
+		if ( nP == 0 )
+			return new ArrayList<>();
+		final double[] zrs = new double[ nP ];
+		final long[] pgl = new long[ nP ];
+		boolean wideRange = false; // Important for later
+		for ( int j = 0; j < nP; j++ )
 		{
-			final long v0 = triangles.vertex0( t );
-			final long v1 = triangles.vertex1( t );
-			final long v2 = triangles.vertex2( t );
-			minZs[ t ] = minZ( vertices, v0, v1, v2, eps );
-			maxZs[ t ] = maxZ( vertices, v0, v1, v2, eps );
-		}
-		/*
-		 * Sort triangles by minZ. The rounded minZ sits exactly on the eps
-		 * grid, so the pair ( grid index, triangle id ) packs into one long and
-		 * sorts with the primitive Arrays.sort. This brings an order of
-		 * magnitude faster than an indirect quicksort. Grid indices beyond 32
-		 * bits fall back to the indirect quicksort.
-		 */
-		final long[] keys = new long[ nT ];
-		boolean wideRange = false;
-		for ( int t = 0; t < nT; t++ )
-		{
-			final long y = Math.round( minZs[ t ] / ( 2 * eps ) );
+			final long y = Math.round( zs[ j ] / ( 2 * eps ) );
+			zrs[ j ] = ( 2 * y + 1 ) * eps;
+			pgl[ j ] = y;
 			if ( y > Integer.MAX_VALUE || y < Integer.MIN_VALUE )
 			{
 				wideRange = true;
 				break;
 			}
-			keys[ t ] = ( y << 32 ) | ( t & 0xffffffffL );
 		}
-		final int[] byMinZ = new int[ nT ];
-		if ( wideRange )
+
+		/*
+		 * Cache the Z grid index of every vertex: one vertex read per vertex,
+		 * then all the per-triangle Z work below is plain int array lookups.
+		 * Also track the grid extent, which sizes the plane prefix sums.
+		 */
+		final Triangles triangles = mesh.triangles();
+		final Vertices vertices = mesh.vertices();
+		final int nT = triangles.size();
+		final int nV = vertices.size();
+		final int[] gCache = new int[ nV ];
+		int gMin = Integer.MAX_VALUE;
+		int gMax = Integer.MIN_VALUE;
+		if ( !wideRange )
 		{
-			System.arraycopy( SortArray.quicksort( minZs ), 0, byMinZ, 0, nT );
-		}
-		else
-		{
-			Arrays.sort( keys );
-			for ( int t = 0; t < nT; t++ )
+			for ( int v = 0; v < nV; v++ )
 			{
-				byMinZ[ t ] = ( int ) keys[ t ];
-				minZs[ t ] = ( keys[ t ] >> 32 ) * 2 * eps;
+				final long y = Math.round( vertices.z( v ) / ( 2 * eps ) );
+				if ( y > Integer.MAX_VALUE || y < Integer.MIN_VALUE )
+				{
+					wideRange = true;
+					break;
+				}
+				final int g = ( int ) y;
+				gCache[ v ] = g;
+				if ( g < gMin )
+					gMin = g;
+				if ( g > gMax )
+					gMax = g;
 			}
 		}
 
-		// Active set: triangle ids in a heap ordered by maxZ.
-		final PriorityQueue< Integer > active = new PriorityQueue<>( Math.max( 1, nT ),
-				( a, b ) -> Double.compare( maxZs[ a ], maxZs[ b ] ) );
+		/*
+		 * Beyond the 32-bit grid range, or when the grid span is excessively
+		 * larger than the triangle count (which would inflate the plane prefix
+		 * sums), fall back to the legacy path: comparison sorts and a sweep
+		 * over a PriorityQueue, correct at any scale.
+		 */
+		if ( wideRange || ( long ) gMax - gMin > Math.max( 1024, 4L * nT ) )
+			return legacySlices( mesh, zrs, eps );
+
+		/*
+		 * Planes are counted and filled in ascending grid order; the caller's
+		 * order is preserved in the output via the inverse permutation. The
+		 * planes are sorted as packed keys ( pg << 32 | plane id ), one
+		 * Arrays.sort.
+		 */
+		final long[] keys = new long[ nP ];
+		for ( int j = 0; j < nP; j++ )
+			keys[ j ] = ( pgl[ j ] << 32 ) | ( j & 0xffffffffL );
+		Arrays.sort( keys );
+		final int[] inv = new int[ nP ];
+		final int[] ps = new int[ nP ]; // sorted plane grid indices.
+		for ( int i = 0; i < nP; i++ )
+		{
+			inv[ ( int ) keys[ i ] ] = i;
+			ps[ i ] = ( int ) ( keys[ i ] >> 32 );
+		}
+
+		/*
+		 * less[ r ] is the number of planes with grid index < gMin + r. The
+		 * crossing planes of a triangle with grid span [ m, M ] are the sorted
+		 * positions in [ less[ m - gMin ], less[ M - gMin ] ). Planes outside
+		 * the mesh grid range cross nothing and are left out of the counts.
+		 */
+		final int span = gMax - gMin;
+		final int[] less = new int[ span + 2 ];
+		for ( int i = 0; i < nP; i++ )
+			if ( ps[ i ] >= gMin && ps[ i ] <= gMax )
+				less[ ps[ i ] - gMin + 1 ]++;
+		for ( int r = 0; r <= span; r++ )
+			less[ r + 1 ] += less[ r ];
+
+		/*
+		 * One pass over the triangles: grid span per triangle, and crossing
+		 * count per plane bucket.
+		 */
+		final int[] minGrid = new int[ nT ];
+		final int[] maxGrid = new int[ nT ];
+		final int[] counts = new int[ nP ];
+		for ( int t = 0; t < nT; t++ )
+		{
+			final int v0 = triangles.vertex0( t );
+			final int v1 = triangles.vertex1( t );
+			final int v2 = triangles.vertex2( t );
+			int m = gCache[ v0 ];
+			int M = m;
+			final int a = gCache[ v1 ];
+			if ( a < m )
+				m = a;
+			else if ( a > M )
+				M = a;
+			final int b = gCache[ v2 ];
+			if ( b < m )
+				m = b;
+			else if ( b > M )
+				M = b;
+			minGrid[ t ] = m;
+			maxGrid[ t ] = M;
+			final int lo = less[ m - gMin ];
+			final int hi = less[ M - gMin ];
+			for ( int i = lo; i < hi; i++ )
+				counts[ i ]++;
+		}
+
+		/*
+		 * Scatter each triangle id into the buckets of the planes it crosses.
+		 * The ids array holds sumK entries in total; overflow beyond an int
+		 * index range (a huge plane count over a large mesh) falls back to the
+		 * legacy path.
+		 */
+		long sumK = 0;
+		for ( int i = 0; i < nP; i++ )
+			sumK += counts[ i ];
+		if ( sumK > Integer.MAX_VALUE - nT )
+			return legacySlices( mesh, zrs, eps );
+
+		final int[] off = new int[ nP + 1 ];
+		for ( int i = 0; i < nP; i++ )
+			off[ i + 1 ] = off[ i ] + counts[ i ];
+		final int[] ids = new int[ ( int ) sumK ];
+		final int[] cursor = Arrays.copyOf( off, nP );
+		for ( int t = 0; t < nT; t++ )
+		{
+			final int lo = less[ minGrid[ t ] - gMin ];
+			final int hi = less[ maxGrid[ t ] - gMin ];
+			for ( int i = lo; i < hi; i++ )
+				ids[ cursor[ i ]++ ] = t;
+		}
+
+		// One bucket per plane, in the caller's order.
+		final List< Slice > slices = new ArrayList<>( nP );
+		for ( int j = 0; j < nP; j++ )
+		{
+			final int i = inv[ j ];
+			slices.add( new Slice( process( mesh, ids, off[ i ], off[ i + 1 ], zrs[ j ], eps ), zrs[ j ] ) );
+		}
+		return slices;
+	}
+
+	/**
+	 * Fallback path for extreme Z scales: the grid indices of vertices and
+	 * planes do not fit an int, or the grid span is excessively larger than the
+	 * triangle count, or the total crossing count overflows an int. Sorts the
+	 * triangles by minZ with an indirect quicksort and sweeps the planes in
+	 * ascending order over a PriorityQueue of the triangles, ordered by maxZ.
+	 * Correct at any scale.
+	 */
+	private static List< Slice > legacySlices( final Mesh mesh, final double[] zrs, final double eps )
+	{
+		final Triangles triangles = mesh.triangles();
+		final Vertices vertices = mesh.vertices();
+		final int nT = triangles.size();
+
+		final double[] zCache = new double[ vertices.size() ];
+		for ( int v = 0; v < zCache.length; v++ )
+			zCache[ v ] = mround( vertices.z( v ), eps, 2, 0 );
+		final double[] minZs = new double[ nT ];
+		final double[] maxZs = new double[ nT ];
+		for ( int t = 0; t < nT; t++ )
+		{
+			final int v0 = triangles.vertex0( t );
+			final int v1 = triangles.vertex1( t );
+			final int v2 = triangles.vertex2( t );
+			minZs[ t ] = Math.min( zCache[ v0 ], Math.min( zCache[ v1 ], zCache[ v2 ] ) );
+			maxZs[ t ] = Math.max( zCache[ v0 ], Math.max( zCache[ v1 ], zCache[ v2 ] ) );
+		}
 
 		/*
 		 * Planes must be processed in ascending order; the caller's order is
 		 * preserved in the output.
 		 */
 		final int[] order = SortArray.quicksort( zrs.clone() );
+
+		// Legacy path: indirect quicksort by minZ, PriorityQueue by maxZ.
+		final int[] byMinZ = new int[ nT ];
+		System.arraycopy( SortArray.quicksort( minZs ), 0, byMinZ, 0, nT );
+		final PriorityQueue< Integer > active = new PriorityQueue<>( Math.max( 1, nT ),
+				( a, b ) -> Double.compare( maxZs[ a ], maxZs[ b ] ) );
 		final int[] crossing = new int[ nT ];
 		final List< Slice > slices = new ArrayList<>( zrs.length );
 		for ( int i = 0; i < zrs.length; i++ )
 			slices.add( null );
-
 		int next = 0;
 		for ( final int i : order )
 		{
@@ -171,7 +298,6 @@ public class ZSlicer
 				active.add( byMinZ[ next++ ] );
 			while ( !active.isEmpty() && maxZs[ active.peek() ] <= zr )
 				active.poll();
-
 			int k = 0;
 			for ( final Integer t : active )
 				crossing[ k++ ] = t;
@@ -249,7 +375,7 @@ public class ZSlicer
 				nx.add( segment.nx );
 				ny.add( segment.ny );
 
-					match = new Segment( Double.NaN, Double.NaN, segment.eb, -1, Double.NaN, Double.NaN );
+				match = new Segment( Double.NaN, Double.NaN, segment.eb, -1, Double.NaN, Double.NaN );
 				if ( segment.eb == endEdge )
 					isClosed = true;
 			}
@@ -286,31 +412,8 @@ public class ZSlicer
 	 */
 	public static Slice slice( final Mesh mesh, final double z, final double zScale )
 	{
-		// Slice plane to odd multiples of eps.
-		final double eps = EPS * zScale;
-		final double zr = mround( z, eps, 2, 1 );
-
-		final Triangles triangles = mesh.triangles();
-		final Vertices vertices = mesh.vertices();
-
-		final TIntArrayList intersecting = new TIntArrayList();
-		for ( long f = 0; f < triangles.sizel(); f++ )
-		{
-			final long v0 = triangles.vertex0( f );
-			final long v1 = triangles.vertex1( f );
-			final long v2 = triangles.vertex2( f );
-
-			final double minZ = minZ( vertices, v0, v1, v2, eps );
-			if ( minZ > zr )
-				continue;
-			final double maxZ = maxZ( vertices, v0, v1, v2, eps );
-			if ( maxZ < zr )
-				continue;
-
-			intersecting.add( ( int ) f );
-		}
-		final List< Contour > contours = process( mesh, intersecting.toArray(), 0, intersecting.size(), zr, eps );
-		return new Slice( contours, zr );
+		// A single plane goes through the same bucket path as multi-plane.
+		return slices( mesh, new double[] { z }, zScale ).get( 0 );
 	}
 
 	private static IllegalStateException noCloseException( final long edge, final int chainSize, final double zr )
