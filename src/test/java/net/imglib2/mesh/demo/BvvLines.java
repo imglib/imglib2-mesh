@@ -31,19 +31,26 @@ public class BvvLines
 
 	private final Shader prog;
 
-	private final List< float[] > loops;
+	/*
+	 * Written on the AWT thread by update(), read on the GL thread by
+	 * draw(). The volatile version field provides the happens-before edge:
+	 * draw() sees a new version only after the new data was published.
+	 */
+	private volatile List< float[] > loops;
 
-	private final Color[] colors;
+	private volatile Color[] colors;
+
+	private volatile long version = 0;
+
+	private long uploaded = -1;
 
 	private float width = 3f;
-
-	private boolean initialized;
 
 	private int[] vaos;
 
 	private int[] vbos;
 
-	private final int[] nVertices; // 6 per segment
+	private int[] nVertices = new int[ 1 ]; // 6 per segment
 
 	private final boolean depthTest;
 
@@ -58,13 +65,35 @@ public class BvvLines
 			throw new IllegalArgumentException( "Loops and colors must have the same size." );
 		this.loops = loops;
 		this.colors = colors.toArray( new Color[ 0 ] );
-		this.nVertices = new int[ loops.size() ];
+		this.nVertices = new int[ Math.max( 1, loops.size() ) ];
 		this.depthTest = depthTest;
 		for ( int i = 0; i < loops.size(); i++ )
 			nVertices[ i ] = 6 * ( loops.get( i ).length / 3 );
 		final Segment vp = new SegmentTemplate( BvvLines.class, "lines.vp" ).instantiate();
 		final Segment fp = new SegmentTemplate( BvvLines.class, "lines.fp" ).instantiate();
 		prog = new DefaultShader( vp.getCode(), fp.getCode() );
+	}
+
+	/**
+	 * Replaces the polylines and their colors. Must not be called from the
+	 * GL thread: it only builds the new buffers and bumps a version counter;
+	 * the re-upload happens at the next draw.
+	 *
+	 * @param loops
+	 *            the new polylines, one {@code xyz xyz ...} array per loop.
+	 * @param colors
+	 *            the new colors, one per loop.
+	 */
+	public void update( final List< float[] > loops, final List< Color > colors )
+	{
+		if ( loops.size() != colors.size() )
+			throw new IllegalArgumentException( "Loops and colors must have the same size." );
+		this.loops = loops;
+		this.colors = colors.toArray( new Color[ 0 ] );
+		this.nVertices = new int[ Math.max( 1, loops.size() ) ];
+		for ( int i = 0; i < loops.size(); i++ )
+			nVertices[ i ] = 6 * ( loops.get( i ).length / 3 );
+		version++;
 	}
 
 	/**
@@ -80,8 +109,13 @@ public class BvvLines
 
 	private void init( final GL3 gl )
 	{
-		initialized = true;
+		uploaded = version;
 		final int n = loops.size();
+		if ( vaos != null )
+		{
+			gl.glDeleteVertexArrays( vaos.length, vaos, 0 );
+			gl.glDeleteBuffers( vbos.length, vbos, 0 );
+		}
 		vaos = new int[ n ];
 		vbos = new int[ n ];
 		gl.glGenVertexArrays( n, vaos, 0 );
@@ -141,7 +175,7 @@ public class BvvLines
 
 	public void draw( final GL3 gl, final Matrix4fc pvm, final float rw, final float rh )
 	{
-		if ( !initialized )
+		if ( uploaded != version )
 			init( gl );
 
 		final JoglGpuContext context = JoglGpuContext.get( gl );
