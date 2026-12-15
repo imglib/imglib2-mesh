@@ -158,6 +158,26 @@ public class NaiveDoubleMesh implements Mesh
 		}
 
 		@Override
+		public long add( final double x, final double y, final double z )
+		{
+			return add( x, y, z, 0, 0, 0, 0, 0 );
+		}
+
+		@Override
+		public int addi( final double x, final double y, final double z )
+		{
+			return ( int ) add( x, y, z, 0, 0, 0, 0, 0 );
+		}
+
+		@Override
+		public int addi( final double x, final double y, final double z, //
+				final double nx, final double ny, final double nz, //
+				final double u, final double v )
+		{
+			return ( int ) add( x, y, z, nx, ny, nz, u, v );
+		}
+
+		@Override
 		public void set( long vIndex, double x, double y, double z, double nx, double ny,
 				double nz, double u, double v )
 		{
