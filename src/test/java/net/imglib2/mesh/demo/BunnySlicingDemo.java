@@ -145,8 +145,9 @@ public class BunnySlicingDemo
 		System.out.println( sections.size() + " sections, " + loops.size() + " contours" );
 
 		/*
-		 * The display mesh is a copy shifted along X to the left of the
-		 * contours, so that the two appear side by side.
+		 * The display mesh is a copy shifted along X, so that the panels appear
+		 * side by side: the wireframe one panel width to the left of the mesh,
+		 * itself to the left of the contours.
 		 */
 
 		double xMin = Double.POSITIVE_INFINITY;
@@ -172,6 +173,14 @@ public class BunnySlicingDemo
 		Meshes.copy( shifted, displayMesh );
 
 		/*
+		 * The wireframe panel: the mesh shifted one more panel width to the
+		 * left, to be drawn as white edges only.
+		 */
+		final Mesh shiftedWire = TranslateMesh.translate( mesh, RealPoint.wrap( new double[] { -2 * dx, 0., 0. } ) );
+		final BufferMesh wireMesh = new BufferMesh( shiftedWire.vertices().size(), shiftedWire.triangles().size() );
+		Meshes.copy( shiftedWire, wireMesh );
+
+		/*
 		 * A second copy of the contours, overlaid on the mesh: shifted like the
 		 * mesh copy, and lifted a bit off the surface along the local contour
 		 * normal, so that the depth test does not swallow them in the mesh.
@@ -195,10 +204,16 @@ public class BunnySlicingDemo
 		}
 
 		/*
-		 * Scene bounds: the union of the shifted mesh and the contours.
+		 * Wireframe of the mesh: drawn by BvvWireframe as GL_LINES over the
+		 * shifted mesh copy. The mesh is drawn with a polygon offset, so the
+		 * edges at the exact surface position win the depth test.
 		 */
 
-		final double sceneMinX = xMin - dx;
+		/*
+		 * Scene bounds: the union of the three panels.
+		 */
+
+		final double sceneMinX = xMin - 2 * dx;
 		final double sceneMaxX = xMax;
 		final double sceneCenterX = 0.5 * ( sceneMinX + sceneMaxX );
 		final double sceneCenterY = 0.5 * ( yMin + yMax );
@@ -224,6 +239,7 @@ public class BunnySlicingDemo
 		final VolumeViewerPanel viewer = bvv.getViewer();
 
 		final BvvMesh bvvMesh = new BvvMesh( displayMesh, new Color( 0.75f, 0.75f, 0.78f ) );
+		final BvvWireframe bvvWire = new BvvWireframe( wireMesh, Color.WHITE );
 		final BvvLines bvvLines = new BvvLines( loops, colors );
 		final BvvLines bvvOverlay = new BvvLines( overlayLoops, overlayColors, true );
 
@@ -235,6 +251,7 @@ public class BunnySlicingDemo
 			final float rw = ( float ) data.getScreenWidth();
 			final float rh = ( float ) data.getScreenHeight();
 			bvvMesh.draw( gl, pvm, vm );
+			bvvWire.draw( gl, pvm, vm );
 			bvvOverlay.draw( gl, pvm, rw, rh );
 			bvvLines.draw( gl, pvm, rw, rh );
 		} );
