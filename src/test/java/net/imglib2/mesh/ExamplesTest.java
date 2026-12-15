@@ -49,6 +49,9 @@ import net.imglib2.mesh.alg.EuclideanDistanceVoxelization;
 import net.imglib2.mesh.alg.Interior;
 import net.imglib2.mesh.alg.TaubinSmoothing;
 import net.imglib2.mesh.alg.hull.ConvexHull;
+import net.imglib2.mesh.alg.zslicer.Contour3D;
+import net.imglib2.mesh.alg.zslicer.MeshSlicer;
+import net.imglib2.mesh.alg.zslicer.Section;
 import net.imglib2.mesh.alg.zslicer.Slice;
 import net.imglib2.mesh.alg.zslicer.ZSlicer;
 import net.imglib2.mesh.impl.naive.NaiveDoubleMesh;
@@ -156,9 +159,28 @@ public class ExamplesTest
 		// Cross-sections at given Z positions.
 		final List< Slice > slices = ZSlicer.slices( mesh, new double[] { 12, 16, 20 }, 1.0 );
 		assertEquals( 3, slices.size() );
-		// The planes are snapped to odd multiples of eps = 4e-4, and the
-		// rounded position is available on the slice.
+		/*
+		 * The planes are snapped to odd multiples of eps = 4e-4, and the
+		 * rounded position is available on the slice.
+		 */
 		assertEquals( 12.0004, slices.get( 0 ).z(), 1e-9 );
+
+		/*
+		 * Cross-sections by an arbitrarily oriented plane, given by its normal
+		 * and signed distances along it. The section reports its contours in
+		 * the world coordinates of the mesh.
+		 */
+		final List< Section > tilted = MeshSlicer.slices( mesh, new double[] { 1, 1, 1 }, 1.0, 27.0 );
+		assertEquals( 1, tilted.size() );
+		final Contour3D contour3d = tilted.get( 0 ).iterator().next();
+		assertTrue( contour3d.area() > 0 );
+		// The world points of the contour lie on the sphere surface.
+		final double cx = 15.5;
+		assertEquals( 10.0, Math.sqrt(
+				( contour3d.x( 0 ) - cx ) * ( contour3d.x( 0 ) - cx )
+						+ ( contour3d.y( 0 ) - cx ) * ( contour3d.y( 0 ) - cx )
+						+ ( contour3d.z( 0 ) - cx ) * ( contour3d.z( 0 ) - cx ) ),
+				1.5 );
 
 		// Rasterize back into a binary image.
 		final Img< BitType > voxels = EuclideanDistanceVoxelization.voxelize( mesh );
