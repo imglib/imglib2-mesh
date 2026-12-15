@@ -285,6 +285,11 @@ public class Meshes
 		{
 			final long srcIndex = v.index();
 			vNormal = vNormals.get( v.index() );
+			if ( vNormal == null )
+			{
+				// Isolated vertex: belongs to no triangle. Null normal.
+				vNormal = new float[] { 0f, 0f, 0f };
+			}
 			vNormalMag = Math.sqrt( vNormal[ 0 ] * vNormal[ 0 ] + vNormal[ 1 ] * vNormal[ 1 ] + vNormal[ 2 ] * vNormal[ 2 ] );
 			/*
 			 * NB: The area-weighted normal accumulated at a vertex can be
