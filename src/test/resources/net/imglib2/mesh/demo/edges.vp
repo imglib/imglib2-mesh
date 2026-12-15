@@ -1,0 +1,23 @@
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+
+uniform mat4 pvm;
+uniform mat4 vm;
+uniform mat3 itvm;
+
+void main()
+{
+	vec3 n = normalize( itvm * aNormal );
+	vec3 viewDir = normalize( -vec3( vm * vec4( aPos, 1.0 ) ) );
+	if ( dot( n, viewDir ) <= 0.0 )
+	{
+		/*
+		 * Back-facing triangle: clip the whole edge away.
+		 */
+		gl_Position = vec4( 0., 0., 2., 1. );
+	}
+	else
+	{
+		gl_Position = pvm * vec4( aPos, 1.0 );
+	}
+}
