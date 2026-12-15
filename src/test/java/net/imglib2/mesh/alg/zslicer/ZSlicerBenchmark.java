@@ -7,13 +7,12 @@ import net.imglib2.Cursor;
 import net.imglib2.img.array.ArrayImgs;
 import net.imglib2.mesh.Mesh;
 import net.imglib2.mesh.Meshes;
-import net.imglib2.mesh.alg.zslicer.Slice;
-import net.imglib2.mesh.alg.zslicer.ZSlicer;
 import net.imglib2.mesh.impl.nio.BufferMesh;
 import net.imglib2.type.logic.BitType;
 
 /**
- * Times {@link ZSlicer} on spheres of two sizes, to track slicing performance.
+ * Times {@link ZSlicer} on spheres of three sizes, to track slicing
+ * performance.
  */
 public class ZSlicerBenchmark
 {
@@ -22,6 +21,8 @@ public class ZSlicerBenchmark
 	{
 		bench( "reasonable", 64, 24 );
 		bench( "big", 256, 100 );
+		// 8.3M triangles. Needs -Xmx8g and ~20 s to create the mesh.
+//		bench( "xl", 1288, 632 );
 	}
 
 	private static void bench( final String name, final int size, final double radius )
