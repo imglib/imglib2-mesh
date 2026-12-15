@@ -72,7 +72,15 @@ public class MarchingCubesRealType
 		final int isy = msy + 2;
 		final int isz = msz + 2;
 
-		final int is = isx * isy * isz;
+		/*
+		 * NB: The padded mask is a flat array; its length must be computed in
+		 * long, otherwise the int product wraps around 2^31 for large images
+		 * (beyond ~1288^3) and either crashes or silently under-allocates.
+		 */
+		final long nVoxels = ( long ) isx * isy * isz;
+		if ( nVoxels > Integer.MAX_VALUE - 2L )
+			throw new IllegalArgumentException( String.format( "Marching cubes input too large: the padded voxel mask needs %,d bytes, more than the maximum Java array size.", nVoxels ) );
+		final int is = ( int ) nVoxels;
 		final byte[] indices = new byte[ is ];
 		final Cursor< T > c = Views.flatIterable( input ).cursor();
 		int j = isx * isy + isx + 1;
