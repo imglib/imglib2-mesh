@@ -1,0 +1,114 @@
+package net.imglib2.mesh.demo;
+
+import static com.jogamp.opengl.GL.GL_FLOAT;
+import static com.jogamp.opengl.GL.GL_TRIANGLES;
+import static com.jogamp.opengl.GL.GL_UNSIGNED_INT;
+
+import java.awt.Color;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+
+import com.jogamp.opengl.GL;
+import com.jogamp.opengl.GL3;
+
+import bvv.core.backend.jogl.JoglGpuContext;
+import bvv.core.shadergen.DefaultShader;
+import bvv.core.shadergen.Shader;
+import bvv.core.shadergen.generate.Segment;
+import bvv.core.shadergen.generate.SegmentTemplate;
+import net.imglib2.mesh.impl.nio.BufferMesh;
+
+/**
+ * Draws a mesh in a BVV window with a simple Phong-shaded OpenGL shader,
+ * adapted from the TrackMate BVV view.
+ */
+public class BvvMesh
+{
+
+	private final Shader prog;
+
+	private final BufferMesh mesh;
+
+	private boolean initialized;
+
+	private int vao;
+
+	private final float[] carr = new float[ 4 ];
+
+	public BvvMesh( final BufferMesh mesh, final Color color )
+	{
+		this.mesh = mesh;
+		final Segment meshVp = new SegmentTemplate( BvvMesh.class, "mesh.vp" ).instantiate();
+		final Segment meshFp = new SegmentTemplate( BvvMesh.class, "mesh.fp" ).instantiate();
+		prog = new DefaultShader( meshVp.getCode(), meshFp.getCode() );
+		color.getComponents( carr );
+	}
+
+	private void init( final GL3 gl )
+	{
+		initialized = true;
+
+		final int[] tmp = new int[ 3 ];
+		gl.glGenBuffers( 3, tmp, 0 );
+		final int meshPosVbo = tmp[ 0 ];
+		final int meshNormalVbo = tmp[ 1 ];
+		final int meshEbo = tmp[ 2 ];
+
+		final FloatBuffer vertices = mesh.vertices().verts();
+		vertices.rewind();
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, meshPosVbo );
+		gl.glBufferData( GL.GL_ARRAY_BUFFER, vertices.limit() * Float.BYTES, vertices, GL.GL_STATIC_DRAW );
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, 0 );
+
+		final FloatBuffer normals = mesh.vertices().normals();
+		normals.rewind();
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, meshNormalVbo );
+		gl.glBufferData( GL.GL_ARRAY_BUFFER, normals.limit() * Float.BYTES, normals, GL.GL_STATIC_DRAW );
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, 0 );
+
+		final IntBuffer indices = mesh.triangles().indices();
+		indices.rewind();
+		gl.glBindBuffer( GL.GL_ELEMENT_ARRAY_BUFFER, meshEbo );
+		gl.glBufferData( GL.GL_ELEMENT_ARRAY_BUFFER, indices.limit() * Integer.BYTES, indices, GL.GL_STATIC_DRAW );
+		gl.glBindBuffer( GL.GL_ELEMENT_ARRAY_BUFFER, 0 );
+
+		gl.glGenVertexArrays( 1, tmp, 0 );
+		vao = tmp[ 0 ];
+		gl.glBindVertexArray( vao );
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, meshPosVbo );
+		gl.glVertexAttribPointer( 0, 3, GL_FLOAT, false, 3 * Float.BYTES, 0 );
+		gl.glEnableVertexAttribArray( 0 );
+		gl.glBindBuffer( GL.GL_ARRAY_BUFFER, meshNormalVbo );
+		gl.glVertexAttribPointer( 1, 3, GL_FLOAT, false, 3 * Float.BYTES, 0 );
+		gl.glEnableVertexAttribArray( 1 );
+		gl.glBindBuffer( GL.GL_ELEMENT_ARRAY_BUFFER, meshEbo );
+		gl.glBindVertexArray( 0 );
+	}
+
+	public void draw( final GL3 gl, final Matrix4fc pvm, final Matrix4fc vm )
+	{
+		if ( !initialized )
+			init( gl );
+
+		final JoglGpuContext context = JoglGpuContext.get( gl );
+		final Matrix4f itvm = vm.invert( new Matrix4f() ).transpose();
+
+		prog.getUniformMatrix4f( "pvm" ).set( pvm );
+		prog.getUniformMatrix4f( "vm" ).set( vm );
+		prog.getUniformMatrix3f( "itvm" ).set( itvm.get3x3( new Matrix3f() ) );
+		prog.getUniform4f( "ObjectColor" ).set( carr[ 0 ], carr[ 1 ], carr[ 2 ], carr[ 3 ] );
+		prog.setUniforms( context );
+		prog.use( context );
+
+		gl.glBindVertexArray( vao );
+		gl.glEnable( GL.GL_CULL_FACE );
+		gl.glCullFace( GL.GL_BACK );
+		gl.glFrontFace( GL.GL_CCW );
+		gl.glDrawElements( GL_TRIANGLES, mesh.triangles().size() * 3, GL_UNSIGNED_INT, 0 );
+		gl.glBindVertexArray( 0 );
+	}
+}
