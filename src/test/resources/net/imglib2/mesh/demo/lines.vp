@@ -1,0 +1,19 @@
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aDir;
+layout (location = 2) in vec2 aCorner;
+
+uniform mat4 pvm;
+uniform float Width;
+uniform float RW;
+uniform float RH;
+
+void main()
+{
+	vec4 clipA = pvm * vec4( aPos, 1.0 );
+	vec4 clipB = pvm * vec4( aPos + aDir, 1.0 );
+	vec2 d = clipB.xy / clipB.w - clipA.xy / clipA.w;
+	vec2 npx = vec2( -d.y * RH, d.x * RW );
+	float len = length( npx );
+	vec2 offset = ( len < 1e-10 ) ? vec2( 0.0 ) : ( Width / len ) * vec2( npx.x / RW, npx.y / RH );
+	gl_Position = vec4( clipA.xy + offset * aCorner.x * clipA.w, clipA.zw );
+}
