@@ -212,73 +212,76 @@ public class Meshes
 		// Store the triangle normals
 		final HashMap< Long, float[] > triNormals = new HashMap<>();
 		// Store per vertex normals
-		final HashMap< Long, float[] > vNormals = new HashMap<>();
+		final HashMap< Long, double[] > vNormals = new HashMap<>();
 		//vertex cumulative normal
-		float[] cumNormal;
+		double[] cumNormal;
 		//vertex index
 		long idx;
-		
+
 		for ( final Triangle tri : src.triangles() )
 		{
 			final int v0 = ( int ) tri.vertex0();
 			final int v1 = ( int ) tri.vertex1();
 			final int v2 = ( int ) tri.vertex2();
 
-			final float v0x = src.vertices().xf( v0 );
-			final float v0y = src.vertices().yf( v0 );
-			final float v0z = src.vertices().zf( v0 );
-			final float v1x = src.vertices().xf( v1 );
-			final float v1y = src.vertices().yf( v1 );
-			final float v1z = src.vertices().zf( v1 );
-			final float v2x = src.vertices().xf( v2 );
-			final float v2y = src.vertices().yf( v2 );
-			final float v2z = src.vertices().zf( v2 );
+			final double v0x = src.vertices().x( v0 );
+			final double v0y = src.vertices().y( v0 );
+			final double v0z = src.vertices().z( v0 );
+			final double v1x = src.vertices().x( v1 );
+			final double v1y = src.vertices().y( v1 );
+			final double v1z = src.vertices().z( v1 );
+			final double v2x = src.vertices().x( v2 );
+			final double v2y = src.vertices().y( v2 );
+			final double v2z = src.vertices().z( v2 );
 
-			final float v10x = v1x - v0x;
-			final float v10y = v1y - v0y;
-			final float v10z = v1z - v0z;
+			final double v10x = v1x - v0x;
+			final double v10y = v1y - v0y;
+			final double v10z = v1z - v0z;
 
-			final float v20x = v2x - v0x;
-			final float v20y = v2y - v0y;
-			final float v20z = v2z - v0z;
+			final double v20x = v2x - v0x;
+			final double v20y = v2y - v0y;
+			final double v20z = v2z - v0z;
 
-			final float nx = v10y * v20z - v10z * v20y;
-			final float ny = v10z * v20x - v10x * v20z;
-			final float nz = v10x * v20y - v10y * v20x;
-			
+			final double nx = v10y * v20z - v10z * v20y;
+			final double ny = v10z * v20x - v10x * v20z;
+			final double nz = v10x * v20y - v10y * v20x;
+
 			//cumulative, triangle area weighted normals per vertex.
 			idx = tri.vertex0();
-			cumNormal = vNormals.getOrDefault(idx, new float[] { 0, 0, 0 });
+			cumNormal = vNormals.getOrDefault(idx, new double[] { 0, 0, 0 });
 			cumNormal[0] += nx;
 			cumNormal[1] += ny;
 			cumNormal[2] += nz;
 			vNormals.put(idx, cumNormal);
 
 			idx = tri.vertex1();
-			cumNormal = vNormals.getOrDefault(idx, new float[] { 0, 0, 0 });
+			cumNormal = vNormals.getOrDefault(idx, new double[] { 0, 0, 0 });
 			cumNormal[0] += nx;
 			cumNormal[1] += ny;
 			cumNormal[2] += nz;
 			vNormals.put(idx, cumNormal);
 
 			idx = tri.vertex2();
-			cumNormal = vNormals.getOrDefault(idx, new float[] { 0, 0, 0 });
+			cumNormal = vNormals.getOrDefault(idx, new double[] { 0, 0, 0 });
 			cumNormal[0] += nx;
 			cumNormal[1] += ny;
 			cumNormal[2] += nz;
 			vNormals.put(idx, cumNormal);
-			
-			final float nmag = ( float ) Math.sqrt( nx * nx + ny * ny + nz * nz );
+
+			final double nmag = Math.sqrt( nx * nx + ny * ny + nz * nz );
 			// NB: Degenerate triangles (e.g. with duplicated vertices) have a
 			// zero-magnitude normal. Fall back to a null vector rather than
 			// dividing by zero, which would yield NaN.
-			final float invNmag = ( nmag == 0f ) ? 0f : 1f / nmag;
-			triNormals.put( tri.index(), new float[] { nx * invNmag, ny * invNmag, nz * invNmag } );
+			final double invNmag = ( nmag == 0. ) ? 0. : 1. / nmag;
+			triNormals.put( tri.index(), new float[] {
+					( float ) ( nx * invNmag ),
+					( float ) ( ny * invNmag ),
+					( float ) ( nz * invNmag ) } );
 		}
 
 		// Now populate dest
 		final Map< Long, Long > vIndexMap = new HashMap<>();
-		float[] vNormal;
+		double[] vNormal;
 		double vNormalMag;
 		// Copy the vertices, keeping track when indices change.
 		for ( final Vertex v : src.vertices() )
@@ -288,7 +291,7 @@ public class Meshes
 			if ( vNormal == null )
 			{
 				// Isolated vertex: belongs to no triangle. Null normal.
-				vNormal = new float[] { 0f, 0f, 0f };
+				vNormal = new double[] { 0., 0., 0. };
 			}
 			vNormalMag = Math.sqrt( vNormal[ 0 ] * vNormal[ 0 ] + vNormal[ 1 ] * vNormal[ 1 ] + vNormal[ 2 ] * vNormal[ 2 ] );
 			/*
