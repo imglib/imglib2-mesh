@@ -163,16 +163,18 @@ public class ZSlicer
 		}
 
 		/*
-		 * less[ r ] is the number of planes with grid index < gMin + r. The
-		 * crossing planes of a triangle with grid span [ m, M ] are the sorted
-		 * positions in [ less[ m - gMin ], less[ M - gMin ] ). Planes outside
-		 * the mesh grid range cross nothing and are left out of the counts.
+		 * less[ r ] is the number of planes with grid index < gMin + r, among
+		 * ALL planes: the sorted positions of the buckets include the planes
+		 * outside the mesh grid range, so they must be counted too, otherwise
+		 * every bucket range would be shifted by the out-of-range planes
+		 * sitting below the mesh. Planes below the range are clamped to slot
+		 * 0, planes above it to the last slot, from which no [ lo, hi ) range
+		 * can reach ( hi <= less[ span ] ).
 		 */
 		final int span = gMax - gMin;
 		final int[] less = new int[ span + 2 ];
 		for ( int i = 0; i < nP; i++ )
-			if ( ps[ i ] >= gMin && ps[ i ] <= gMax )
-				less[ ps[ i ] - gMin + 1 ]++;
+			less[ Math.min( Math.max( ps[ i ] - gMin + 1, 0 ), span + 1 ) ]++;
 		for ( int r = 0; r <= span; r++ )
 			less[ r + 1 ] += less[ r ];
 
