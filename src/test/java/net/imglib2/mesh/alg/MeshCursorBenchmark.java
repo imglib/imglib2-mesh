@@ -95,6 +95,38 @@ public class MeshCursorBenchmark
 		System.out.println( "cursor() (slices all Z layers): " + stat( bT ) );
 		System.out.println( "iteration:    " + stat( iT ) );
 		System.out.println( "size():       " + stat( sT ) );
+
+		// Warm iterable: the slice map is computed once and shared by all
+		// cursors and size() calls.
+		final MeshIterable< DoubleType > warm = new MeshIterable<>( img, mesh, cal );
+		warm.size();
+		final long[] wC = new long[ runs ]; // cursor() on a warm iterable
+		final long[] wI = new long[ runs ]; // full iteration, warm
+		final long[] wS = new long[ runs ]; // size(), warm
+		for ( int i = 0; i < warmup + runs; i++ )
+		{
+			final long t1 = System.nanoTime();
+			final Cursor< DoubleType > cursor = warm.cursor();
+			final long t2 = System.nanoTime();
+			double sink = 0.;
+			while ( cursor.hasNext() )
+				sink += cursor.next().getRealDouble();
+			final long t3 = System.nanoTime();
+			final long size = warm.size();
+			final long t4 = System.nanoTime();
+			count += ( long ) sink + size;
+			if ( i >= warmup )
+			{
+				wC[ i - warmup ] = t2 - t1;
+				wI[ i - warmup ] = t3 - t2;
+				wS[ i - warmup ] = t4 - t3;
+			}
+		}
+		System.out.println( "warm cursor(): " + stat( wC ) );
+		System.out.println( "warm iteration: " + stat( wI ) );
+		System.out.println( "warm size():    " + stat( wS ) );
+		if ( count == 0 )
+			System.out.println( "unreachable" );
 	}
 
 	private static String stat( final long[] t )
