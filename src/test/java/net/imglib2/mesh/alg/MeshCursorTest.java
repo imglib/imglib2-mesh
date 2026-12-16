@@ -29,6 +29,7 @@
 package net.imglib2.mesh.alg;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -40,6 +41,7 @@ import net.imglib2.img.Img;
 import net.imglib2.img.array.ArrayImgs;
 import net.imglib2.mesh.Mesh;
 import net.imglib2.mesh.Meshes;
+import net.imglib2.mesh.impl.naive.NaiveDoubleMesh;
 import net.imglib2.mesh.impl.nio.BufferMesh;
 import net.imglib2.roi.Mask;
 import net.imglib2.roi.Masks;
@@ -127,6 +129,51 @@ public class MeshCursorTest
 				new double[] { 50, 50, 10 } );
 		Regions.sample( sphere, img ).forEach( p -> p.set( ( byte ) expected ) );
 		test( img, expected );
+	}
+
+	@Test
+	public void testExactIntegerCubeHalfOpen()
+	{
+		// A closed cube with flat faces exactly on pixel boundaries. The
+		// half-open convention must give exactly [50,90) x [50,90) x [20,40).
+		final NaiveDoubleMesh raw = new NaiveDoubleMesh();
+		raw.vertices().add( 50, 50, 20 ); // 0
+		raw.vertices().add( 90, 50, 20 ); // 1
+		raw.vertices().add( 90, 90, 20 ); // 2
+		raw.vertices().add( 50, 90, 20 ); // 3
+		raw.vertices().add( 50, 50, 40 ); // 4
+		raw.vertices().add( 90, 50, 40 ); // 5
+		raw.vertices().add( 90, 90, 40 ); // 6
+		raw.vertices().add( 50, 90, 40 ); // 7
+		raw.triangles().add( 0, 3, 2 );
+		raw.triangles().add( 0, 2, 1 );
+		raw.triangles().add( 4, 5, 6 );
+		raw.triangles().add( 4, 6, 7 );
+		raw.triangles().add( 0, 1, 5 );
+		raw.triangles().add( 0, 5, 4 );
+		raw.triangles().add( 1, 2, 6 );
+		raw.triangles().add( 1, 6, 5 );
+		raw.triangles().add( 2, 3, 7 );
+		raw.triangles().add( 2, 7, 6 );
+		raw.triangles().add( 3, 0, 4 );
+		raw.triangles().add( 3, 4, 7 );
+		final BufferMesh mesh = new BufferMesh( 8, 12 );
+		Meshes.calculateNormals( raw, mesh );
+
+		final Img< UnsignedByteType > img = ArrayImgs.unsignedBytes( 128, 128, 64 );
+		final Cursor< UnsignedByteType > c = new MeshCursor<>( img.randomAccess(), mesh, new double[] { 1., 1., 1. } );
+		long n = 0;
+		while ( c.hasNext() )
+		{
+			c.fwd();
+			final long x = c.getLongPosition( 0 );
+			final long y = c.getLongPosition( 1 );
+			final long z = c.getLongPosition( 2 );
+			assertTrue( "Out of the half-open range at " + Util.printCoordinates( c ),
+					x >= 50 && x < 90 && y >= 50 && y < 90 && z >= 20 && z < 40 );
+			n++;
+		}
+		assertEquals( 40L * 40 * 20, n );
 	}
 
 	private static final void test( final Img< UnsignedByteType > img, final int expected )

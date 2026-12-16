@@ -136,13 +136,14 @@ public class MeshIterable< T > implements IterableInterval< T >
 	@Override
 	public long min( final int d )
 	{
-		return Math.round( boundingBox.realMin( d ) / calibration[ d ] );
+		return ( long ) Math.floor( boundingBox.realMin( d ) / calibration[ d ] );
 	}
 
 	@Override
 	public long max( final int d )
 	{
-		return Math.round( boundingBox.realMax( d ) / calibration[ d ] );
+		// Half-open convention: centers on the max side are not iterated.
+		return ( long ) Math.ceil( boundingBox.realMax( d ) / calibration[ d ] ) - 1;
 	}
 
 	@Override

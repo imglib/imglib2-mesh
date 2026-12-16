@@ -44,6 +44,24 @@ import net.imglib2.mesh.alg.zslicer.Slice;
 import net.imglib2.mesh.alg.zslicer.ZSlicer;
 import net.imglib2.mesh.impl.nio.BufferMesh;
 
+import static net.imglib2.mesh.alg.zslicer.ZSlicer.EPS;
+import static net.imglib2.mesh.util.MeshUtil.mround;
+
+/**
+ * Iterates over all the pixels of a {@link RandomAccess} that fall inside a
+ * closed, two-manifold mesh. The mesh is sliced at every integer Z position
+ * once, at construction; each slice is then filled scanline by scanline with
+ * a ray cast along X.
+ * <p>
+ * A pixel is iterated if its center, projected on the slicing grid (odd
+ * multiples of {@link ZSlicer#EPS} in mesh units, rounding ties up), falls
+ * inside the mesh. This gives the half-open convention: pixel centers on the
+ * lower side of the mesh are iterated, those on the upper side are not, on
+ * every axis. Contours are simplified before filling with RDP at
+ * 1/4th of a pixel, so the boundary can deviate by up to that much.
+ * <p>
+ * Iteration order: X fastest, then Y, then Z.
+ */
 public class MeshCursor< T > implements Cursor< T >
 {
 
@@ -108,7 +126,7 @@ public class MeshCursor< T > implements Cursor< T >
 	{
 		this.ix = maxX; // To force a new ray cast when we call fwd()
 		this.iy = minY - 1; // Then we will move to minY.
-		this.iz = minZ;
+		this.iz = minZ - 1; // Then we will move to minZ.
 		// Get the next z slice.
 		this.hasNext = false;
 		while ( true )
@@ -177,10 +195,13 @@ public class MeshCursor< T > implements Cursor< T >
 			}
 			// We have found the next position.
 
-			// Is it inside?
-			final double x = ix * cal[ 0 ];
+			// Is it inside? Like the slice planes and the rays, the center is
+			// projected on the odd grid, so it can never fall exactly on a
+			// contour edge. Ties round up: min side inclusive, max exclusive.
+			final double x = mround( ix * cal[ 0 ], cal[ 0 ] * EPS, 2, 1 );
 
-			// Special case: only one intersection.
+			// Special case: only one intersection (grazing ray). Nothing is
+			// inside, unless the center falls exactly on the crossing.
 			if ( intersectionXs.size() == 1 )
 			{
 				if ( x == intersectionXs.getQuick( 0 ) )
@@ -195,13 +216,12 @@ public class MeshCursor< T > implements Cursor< T >
 			}
 
 			final int i = intersectionXs.binarySearch( x );
-			if ( i >= 0 )
-			{
-				// Fall on an intersection exactly.
-				hasNext = true;
-				return;
-			}
-			final int ip = -( i + 1 );
+			/*
+			 * Number of crossings at or before x. An exact hit resolves as the
+			 * half-open rule: entering a run (even crossing index) is inside,
+			 * leaving it is outside.
+			 */
+			final int ip = ( i >= 0 ) ? i + 1 : -( i + 1 );
 			// Odd or even?
 			if ( ip % 2 != 0 )
 			{
