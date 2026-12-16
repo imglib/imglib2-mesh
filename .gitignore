@@ -19,3 +19,6 @@ buildNumber.properties
 /.idea/
 
 samples/
+
+.DS_Store
+
