@@ -43,11 +43,39 @@ public class RamerDouglasPeucker
 		final List< Contour > simplifiedSlice = new ArrayList<>( slice.size() );
 		for ( final Contour contour : slice )
 		{
+			final Contour merged = mergeClose( contour, epsilon );
 			final Contour out = new Contour( contour.isInterior() );
-			douglasPeucker( contour, 0, contour.size(), epsilon, out );
+			douglasPeucker( merged, 0, merged.size(), epsilon, out );
 			simplifiedSlice.add( out );
 		}
 		return new Slice( simplifiedSlice, slice.z() );
+	}
+
+	/**
+	 * Prunes consecutive points closer than <code>epsilon</code> from a
+	 * contour.
+	 */
+	private static final Contour mergeClose( final Contour in, final double epsilon )
+	{
+		final Contour out = new Contour( in.isInterior() );
+		boolean first = true;
+		double lx = 0.;
+		double ly = 0.;
+		for ( int i = 0; i < in.size(); i++ )
+		{
+			final double x = in.x( i );
+			final double y = in.y( i );
+			final double dx = x - lx;
+			final double dy = y - ly;
+			if ( first || dx * dx + dy * dy > epsilon * epsilon )
+			{
+				out.add( x, y, in.nx( i ), in.ny( i ) );
+				lx = x;
+				ly = y;
+				first = false;
+			}
+		}
+		return out;
 	}
 
 	/**
