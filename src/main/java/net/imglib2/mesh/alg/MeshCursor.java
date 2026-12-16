@@ -45,7 +45,6 @@ import net.imglib2.mesh.Meshes;
 import net.imglib2.mesh.alg.zslicer.RamerDouglasPeucker;
 import net.imglib2.mesh.alg.zslicer.Slice;
 import net.imglib2.mesh.alg.zslicer.ZSlicer;
-import net.imglib2.mesh.impl.nio.BufferMesh;
 
 /**
  * Iterates over all the pixels of a {@link RandomAccess} that fall inside a
@@ -82,6 +81,8 @@ public class MeshCursor< T > implements Cursor< T >
 	private final RandomAccess< T > ra;
 
 	private final Mesh mesh;
+
+	private final RealInterval boundingBox;
 
 	private boolean hasNext;
 
@@ -134,6 +135,7 @@ public class MeshCursor< T > implements Cursor< T >
 	{
 		this.ra = ra;
 		this.mesh = mesh;
+		this.boundingBox = boundingBox;
 		this.cal = cal;
 		final int[] b = pixelBounds( boundingBox, cal );
 		this.minX = b[ 0 ];
@@ -364,12 +366,15 @@ public class MeshCursor< T > implements Cursor< T >
 		return ra.getLongPosition( d );
 	}
 
+	/**
+	 * Copies the cursor, sharing the slice map and the mesh: iterating a copy
+	 * yields exactly the same voxels as the original, whatever happened to the
+	 * mesh since. This makes copies cheap, as required for parallel iteration.
+	 */
 	@Override
 	public Cursor< T > copyCursor()
 	{
-		final BufferMesh dest = new BufferMesh( mesh.vertices().size(), mesh.triangles().size() );
-		Meshes.copy( mesh, dest );
-		return new MeshCursor<>( ra.copy(), dest, cal.clone() );
+		return new MeshCursor<>( ra.copy(), mesh, cal.clone(), boundingBox, sliceMap );
 	}
 
 	@Override
