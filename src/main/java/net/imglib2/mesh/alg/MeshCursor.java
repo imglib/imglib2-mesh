@@ -121,6 +121,17 @@ public class MeshCursor< T > implements Cursor< T >
 
 	public MeshCursor( final RandomAccess< T > ra, final Mesh mesh, final double[] cal, final RealInterval boundingBox )
 	{
+		this( ra, mesh, cal, boundingBox, buildSliceMap( mesh, boundingBox, cal[ 0 ], cal[ 2 ] ) );
+	}
+
+	/**
+	 * Creates a cursor sharing a slice map built beforehand, for instance by
+	 * {@link MeshIterable}. The map must have been computed from
+	 * <code>mesh</code> and <code>boundingBox</code> with the same calibration.
+	 */
+	MeshCursor( final RandomAccess< T > ra, final Mesh mesh, final double[] cal, final RealInterval boundingBox,
+			final Map< Integer, Slice > sliceMap )
+	{
 		this.ra = ra;
 		this.mesh = mesh;
 		this.cal = cal;
@@ -131,7 +142,7 @@ public class MeshCursor< T > implements Cursor< T >
 		this.maxY = b[ 3 ];
 		this.minZ = b[ 4 ];
 		this.maxZ = b[ 5 ];
-		this.sliceMap = buildSliceMap( mesh, boundingBox, cal[ 0 ], cal[ 2 ] );
+		this.sliceMap = sliceMap;
 		reset();
 	}
 
@@ -392,7 +403,7 @@ public class MeshCursor< T > implements Cursor< T >
 	 *            the pixel size array, needed to compute the 1-pixel spacing.
 	 * @return a map from slice position (integer, pixel coordinates) to slices.
 	 */
-	private static final Map< Integer, Slice > buildSliceMap( final Mesh mesh, final RealInterval boundingBox,
+	static final Map< Integer, Slice > buildSliceMap( final Mesh mesh, final RealInterval boundingBox,
 			final double xyScale, final double zScale )
 	{
 		final int minZ = ( int ) Math.ceil( boundingBox.realMin( 2 ) / zScale );
@@ -434,10 +445,9 @@ public class MeshCursor< T > implements Cursor< T >
 	 * iterate over, without accessing any pixel: the same slicing and fill, but
 	 * only summing the runs.
 	 */
-	static long countVoxels( final Mesh mesh, final double[] cal, final RealInterval boundingBox )
+	static long countVoxels( final Map< Integer, Slice > sliceMap, final double[] cal, final RealInterval boundingBox )
 	{
 		final int[] b = pixelBounds( boundingBox, cal );
-		final Map< Integer, Slice > sliceMap = buildSliceMap( mesh, boundingBox, cal[ 0 ], cal[ 2 ] );
 		final TDoubleArrayList xs = new TDoubleArrayList();
 		long count = 0;
 		for ( final Slice slice : sliceMap.values() )

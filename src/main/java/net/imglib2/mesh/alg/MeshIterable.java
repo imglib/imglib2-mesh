@@ -29,6 +29,7 @@
 package net.imglib2.mesh.alg;
 
 import java.util.Iterator;
+import java.util.Map;
 
 import net.imglib2.Cursor;
 import net.imglib2.IterableInterval;
@@ -36,7 +37,28 @@ import net.imglib2.RandomAccessible;
 import net.imglib2.RealInterval;
 import net.imglib2.mesh.Mesh;
 import net.imglib2.mesh.Meshes;
+import net.imglib2.mesh.alg.zslicer.Slice;
 
+/**
+ * Iterates over all the pixels of a {@link RandomAccessible} that fall inside a
+ * closed, two-manifold mesh. See {@link MeshCursor} for the exact iteration
+ * semantics.
+ * <p>
+ * Performance and reuse considerations: Slicing the mesh at every integer Z
+ * position is the expensive step: it takes a few milliseconds for a mesh with
+ * ~10<sup>5</sup> triangles, and scales with the mesh size. It is done only
+ * once, on the first call to {@link #cursor()}, {@link #size()} or
+ * {@link #firstElement()}, and its result is shared by all the cursors of this
+ * iterable.
+ * <p>
+ * <u>It is therefore wise to keep this iterable around and reuse it</u> rather
+ * than building a new one for each pass. For instance to iterate the same mesh
+ * over several channels. <code>size()</code> is computed once as well, from the
+ * slices only, without touching the image.
+ * <p>
+ * The slicing is a snapshot of the mesh: mutations done after the first use are
+ * not taken into account.
+ */
 public class MeshIterable< T > implements IterableInterval< T >
 {
 
@@ -47,6 +69,24 @@ public class MeshIterable< T > implements IterableInterval< T >
 	private final Mesh mesh;
 
 	private final RealInterval boundingBox;
+
+	/**
+	 * Slicing of the mesh at every integer Z, computed once on first use and
+	 * shared by all cursors. Mutating the mesh after this iterable was created
+	 * is not reflected in it. The field is volatile and the build synchronized
+	 * so that cursors created concurrently by several threads share one safely
+	 * published map.
+	 */
+	private volatile Map< Integer, Slice > sliceMap;
+
+	private volatile long size = -1;
+
+	private synchronized Map< Integer, Slice > sliceMap()
+	{
+		if ( sliceMap == null )
+			sliceMap = MeshCursor.buildSliceMap( mesh, boundingBox, calibration[ 0 ], calibration[ 2 ] );
+		return sliceMap;
+	}
 
 	/**
 	 * Creates an iterable for the pixels of the specified image inside the
@@ -103,14 +143,12 @@ public class MeshIterable< T > implements IterableInterval< T >
 		return 3;
 	}
 
-	private long size = -1;
-
 	@Override
 	public long size()
 	{
 		// Counted once from the slices, without touching any pixel.
 		if ( size < 0 )
-			size = MeshCursor.countVoxels( mesh, calibration, boundingBox );
+			size = MeshCursor.countVoxels( sliceMap(), calibration, boundingBox );
 		return size;
 	}
 
@@ -148,7 +186,7 @@ public class MeshIterable< T > implements IterableInterval< T >
 	@Override
 	public Cursor< T > cursor()
 	{
-		return new MeshCursor<>( ra.randomAccess(), mesh, calibration, boundingBox );
+		return new MeshCursor<>( ra.randomAccess(), mesh, calibration, boundingBox, sliceMap() );
 	}
 
 	@Override
