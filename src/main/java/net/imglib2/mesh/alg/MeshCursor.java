@@ -28,6 +28,9 @@
  */
 package net.imglib2.mesh.alg;
 
+import static net.imglib2.mesh.alg.zslicer.ZSlicer.EPS;
+import static net.imglib2.mesh.util.MeshUtil.mround;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,21 +47,18 @@ import net.imglib2.mesh.alg.zslicer.Slice;
 import net.imglib2.mesh.alg.zslicer.ZSlicer;
 import net.imglib2.mesh.impl.nio.BufferMesh;
 
-import static net.imglib2.mesh.alg.zslicer.ZSlicer.EPS;
-import static net.imglib2.mesh.util.MeshUtil.mround;
-
 /**
  * Iterates over all the pixels of a {@link RandomAccess} that fall inside a
  * closed, two-manifold mesh. The mesh is sliced at every integer Z position
- * once, at construction; each slice is then filled scanline by scanline with
- * a ray cast along X.
+ * once, at construction; each slice is then filled scanline by scanline with a
+ * ray cast along X.
  * <p>
  * A pixel is iterated if its center, projected on the slicing grid (odd
  * multiples of {@link ZSlicer#EPS} in mesh units, rounding ties up), falls
  * inside the mesh. This gives the half-open convention: pixel centers on the
  * lower side of the mesh are iterated, those on the upper side are not, on
- * every axis. Contours are simplified before filling with RDP at
- * 1/4th of a pixel, so the boundary can deviate by up to that much.
+ * every axis. Contours are simplified before filling with RDP at 1/4th of a
+ * pixel, so the boundary can deviate by up to that much.
  * <p>
  * Iteration order: X fastest, then Y, then Z.
  */
@@ -101,6 +101,19 @@ public class MeshCursor< T > implements Cursor< T >
 
 	private final Map< Integer, Slice > sliceMap;
 
+	/**
+	 * Inclusive bounds of the current run of inside voxels, in pixel indices.
+	 */
+	private int runLo;
+
+	private int runHi;
+
+	/**
+	 * Index in {@link #intersectionXs} of the first crossing of the current
+	 * run.
+	 */
+	private int runIdx;
+
 	public MeshCursor( final RandomAccess< T > ra, final Mesh mesh, final double[] cal )
 	{
 		this( ra, mesh, cal, Meshes.boundingBox( mesh ) );
@@ -111,14 +124,30 @@ public class MeshCursor< T > implements Cursor< T >
 		this.ra = ra;
 		this.mesh = mesh;
 		this.cal = cal;
-		this.minX = ( int ) Math.floor( boundingBox.realMin( 0 ) / cal[ 0 ] );
-		this.maxX = ( int ) Math.ceil( boundingBox.realMax( 0 ) / cal[ 0 ] );
-		this.minY = ( int ) Math.floor( boundingBox.realMin( 1 ) / cal[ 1 ] );
-		this.maxY = ( int ) Math.ceil( boundingBox.realMax( 1 ) / cal[ 1 ] );
-		this.minZ = ( int ) Math.floor( boundingBox.realMin( 2 ) / cal[ 2 ] );
-		this.maxZ = ( int ) Math.ceil( boundingBox.realMax( 2 ) / cal[ 2 ] );
+		final int[] b = pixelBounds( boundingBox, cal );
+		this.minX = b[ 0 ];
+		this.maxX = b[ 1 ];
+		this.minY = b[ 2 ];
+		this.maxY = b[ 3 ];
+		this.minZ = b[ 4 ];
+		this.maxZ = b[ 5 ];
 		this.sliceMap = buildSliceMap( mesh, boundingBox, cal[ 0 ], cal[ 2 ] );
 		reset();
+	}
+
+	/**
+	 * Pixel bounds of the mesh bounding box: { minX, maxX, minY, maxY, minZ,
+	 * maxZ }.
+	 */
+	private static int[] pixelBounds( final RealInterval boundingBox, final double[] cal )
+	{
+		return new int[] {
+				( int ) Math.floor( boundingBox.realMin( 0 ) / cal[ 0 ] ),
+				( int ) Math.ceil( boundingBox.realMax( 0 ) / cal[ 0 ] ),
+				( int ) Math.floor( boundingBox.realMin( 1 ) / cal[ 1 ] ),
+				( int ) Math.ceil( boundingBox.realMax( 1 ) / cal[ 1 ] ),
+				( int ) Math.floor( boundingBox.realMin( 2 ) / cal[ 2 ] ),
+				( int ) Math.ceil( boundingBox.realMax( 2 ) / cal[ 2 ] ) };
 	}
 
 	@Override
@@ -127,6 +156,8 @@ public class MeshCursor< T > implements Cursor< T >
 		this.ix = maxX; // To force a new ray cast when we call fwd()
 		this.iy = minY - 1; // Then we will move to minY.
 		this.iz = minZ - 1; // Then we will move to minZ.
+		this.runHi = -1; // Empty run, so that preFetch() seeks the first one.
+		this.runIdx = -2;
 		// Get the next z slice.
 		this.hasNext = false;
 		while ( true )
@@ -138,7 +169,6 @@ public class MeshCursor< T > implements Cursor< T >
 			if ( slice != null )
 				break;
 		}
-		this.hasNext = true;
 		preFetch();
 	}
 
@@ -156,81 +186,144 @@ public class MeshCursor< T > implements Cursor< T >
 		hasNext = false;
 		while ( true )
 		{
-			// Find next position.
-			ix++;
-			if ( ix > maxX )
+			// Still inside the current run of inside voxels?
+			if ( ix < runHi )
 			{
-				ix = minX;
-				while ( true )
-				{
-					// Next Y line, we will need to ray cast again.
-					ix = minX;
-					iy++;
-					if ( iy > maxY )
-					{
-						iy = minY;
-
-						// Get the next z slice.
-						while ( true )
-						{
-							iz++;
-							if ( iz > maxZ )
-								return; // Finished!
-							slice = sliceMap.get( iz );
-							if ( slice != null )
-								break;
-						}
-					}
-
-					// New ray cast.
-					final double y = iy * cal[ 1 ];
-					slice.xRayCast( y, intersectionXs, cal[ 1 ] );
-
-					// No intersection?
-					if ( !intersectionXs.isEmpty() )
-						break;
-
-					// No intersection on this line, move to the next.
-				}
-			}
-			// We have found the next position.
-
-			// Is it inside? Like the slice planes and the rays, the center is
-			// projected on the odd grid, so it can never fall exactly on a
-			// contour edge. Ties round up: min side inclusive, max exclusive.
-			final double x = mround( ix * cal[ 0 ], cal[ 0 ] * EPS, 2, 1 );
-
-			// Special case: only one intersection (grazing ray). Nothing is
-			// inside, unless the center falls exactly on the crossing.
-			if ( intersectionXs.size() == 1 )
-			{
-				if ( x == intersectionXs.getQuick( 0 ) )
-				{
-					hasNext = true;
-					return;
-				}
-				else
-				{
-					continue;
-				}
-			}
-
-			final int i = intersectionXs.binarySearch( x );
-			/*
-			 * Number of crossings at or before x. An exact hit resolves as the
-			 * half-open rule: entering a run (even crossing index) is inside,
-			 * leaving it is outside.
-			 */
-			final int ip = ( i >= 0 ) ? i + 1 : -( i + 1 );
-			// Odd or even?
-			if ( ip % 2 != 0 )
-			{
-				// Odd. We are inside.
+				ix++;
 				hasNext = true;
 				return;
 			}
+			// The run is exhausted: seek the next one on this line.
+			if ( seekRun() )
+			{
+				ix = runLo;
+				hasNext = true;
+				return;
+			}
+			// No more runs on this line: next line (and slice).
+			if ( !nextLine() )
+				return; // Finished!
+		}
+	}
 
-			// Not inside, move to the next point.
+	/**
+	 * Builds the next run of inside voxels from the crossings of the current
+	 * line, starting after the run built last. Returns false when the line is
+	 * exhausted.
+	 */
+	private boolean seekRun()
+	{
+		runIdx += 2;
+		final int n = intersectionXs.size();
+		if ( n == 1 )
+		{
+			// Grazing ray. Only a center projecting exactly on the crossing
+			// counts as inside.
+			if ( runIdx == 0 )
+			{
+				final double x0 = intersectionXs.getQuick( 0 );
+				final int i = ( int ) Math.round( x0 / cal[ 0 ] );
+				if ( i >= minX && i <= maxX && mround( i * cal[ 0 ], cal[ 0 ] * EPS, 2, 1 ) == x0 )
+				{
+					runLo = i;
+					runHi = i;
+					return true;
+				}
+			}
+			return false;
+		}
+		while ( runIdx + 1 < n )
+		{
+			if ( buildRun( intersectionXs.getQuick( runIdx ), intersectionXs.getQuick( runIdx + 1 ) ) )
+				return true;
+			runIdx += 2;
+		}
+		return false;
+	}
+
+	/**
+	 * Computes the voxel-index bounds of the inside run between two crossing
+	 * positions: the first voxel has its center projected at or after
+	 * <code>x0</code>, the last one strictly before <code>x1</code> (the
+	 * half-open convention). Sets {@link #runLo} and {@link #runHi}, returns
+	 * false when the run is empty (crossings closer than a voxel).
+	 */
+	private boolean buildRun( final double x0, final double x1 )
+	{
+		final int lo = runStart( x0, cal[ 0 ], minX, maxX );
+		final int hi = runEnd( x1, cal[ 0 ], minX, maxX );
+		if ( hi < lo )
+			return false;
+		runLo = lo;
+		runHi = hi;
+		return true;
+	}
+
+	/**
+	 * First voxel index in <code>[minX, maxX]</code> whose projected center is
+	 * at or after <code>x0</code>.
+	 */
+	private static int runStart( final double x0, final double xScale, final int minX, final int maxX )
+	{
+		int lo = Math.max( minX, ( int ) Math.ceil( x0 / xScale ) );
+		while ( lo <= maxX && mround( lo * xScale, xScale * EPS, 2, 1 ) < x0 )
+			lo++;
+		while ( lo > minX && mround( ( lo - 1 ) * xScale, xScale * EPS, 2, 1 ) >= x0 )
+			lo--;
+		return lo;
+	}
+
+	/**
+	 * Last voxel index in <code>[minX, maxX]</code> whose projected center is
+	 * strictly before <code>x1</code>.
+	 */
+	private static int runEnd( final double x1, final double xScale, final int minX, final int maxX )
+	{
+		int hi = Math.min( maxX, ( int ) Math.floor( x1 / xScale ) );
+		while ( hi >= minX && mround( hi * xScale, xScale * EPS, 2, 1 ) >= x1 )
+			hi--;
+		while ( hi < maxX && mround( ( hi + 1 ) * xScale, xScale * EPS, 2, 1 ) < x1 )
+			hi++;
+		return hi;
+	}
+
+	/**
+	 * Advances to the next Y line with at least one crossing, moving to the
+	 * next Z slice when Y is exhausted. Returns false when there is nothing
+	 * left to iterate. Resets the run bookkeeping on success.
+	 */
+	private boolean nextLine()
+	{
+		runHi = -1;
+		while ( true )
+		{
+			iy++;
+			if ( iy > maxY )
+			{
+				iy = minY;
+
+				// Get the next z slice.
+				while ( true )
+				{
+					iz++;
+					if ( iz > maxZ )
+						return false; // Finished!
+					slice = sliceMap.get( iz );
+					if ( slice != null )
+						break;
+				}
+			}
+
+			// New ray cast.
+			final double y = iy * cal[ 1 ];
+			slice.xRayCast( y, intersectionXs, cal[ 1 ] );
+
+			// No intersection on this line, move to the next.
+			if ( !intersectionXs.isEmpty() )
+			{
+				runIdx = -2;
+				return true;
+			}
 		}
 	}
 
@@ -334,5 +427,44 @@ public class MeshCursor< T > implements Cursor< T >
 			sliceMap.put( Integer.valueOf( zSlices[ i ] ), simplifiedSlices.get( i ) );
 
 		return sliceMap;
+	}
+
+	/**
+	 * Counts the voxels {@link #MeshCursor(RandomAccess, Mesh, double[])} would
+	 * iterate over, without accessing any pixel: the same slicing and fill, but
+	 * only summing the runs.
+	 */
+	static long countVoxels( final Mesh mesh, final double[] cal, final RealInterval boundingBox )
+	{
+		final int[] b = pixelBounds( boundingBox, cal );
+		final Map< Integer, Slice > sliceMap = buildSliceMap( mesh, boundingBox, cal[ 0 ], cal[ 2 ] );
+		final TDoubleArrayList xs = new TDoubleArrayList();
+		long count = 0;
+		for ( final Slice slice : sliceMap.values() )
+		{
+			for ( int y = b[ 2 ]; y <= b[ 3 ]; y++ )
+			{
+				slice.xRayCast( y * cal[ 1 ], xs, cal[ 1 ] );
+				final int n = xs.size();
+				if ( n == 1 )
+				{
+					// Grazing ray: only a center projecting exactly on the
+					// crossing counts as inside.
+					final double x0 = xs.getQuick( 0 );
+					final int i = ( int ) Math.round( x0 / cal[ 0 ] );
+					if ( i >= b[ 0 ] && i <= b[ 1 ] && mround( i * cal[ 0 ], cal[ 0 ] * EPS, 2, 1 ) == x0 )
+						count++;
+					continue;
+				}
+				for ( int i = 0; i + 1 < n; i += 2 )
+				{
+					final int lo = runStart( xs.getQuick( i ), cal[ 0 ], b[ 0 ], b[ 1 ] );
+					final int hi = runEnd( xs.getQuick( i + 1 ), cal[ 0 ], b[ 0 ], b[ 1 ] );
+					if ( hi >= lo )
+						count += hi - lo + 1;
+				}
+			}
+		}
+		return count;
 	}
 }

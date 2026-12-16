@@ -103,15 +103,14 @@ public class MeshIterable< T > implements IterableInterval< T >
 		return 3;
 	}
 
+	private long size = -1;
+
 	@Override
 	public long size()
 	{
-		// Costly!
-		long size = 0;
-		for ( @SuppressWarnings( "unused" )
-		final T t : this )
-			size++;
-
+		// Counted once from the slices, without touching any pixel.
+		if ( size < 0 )
+			size = MeshCursor.countVoxels( mesh, calibration, boundingBox );
 		return size;
 	}
 
