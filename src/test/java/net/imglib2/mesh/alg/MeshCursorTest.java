@@ -29,6 +29,7 @@
 package net.imglib2.mesh.alg;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -136,29 +137,7 @@ public class MeshCursorTest
 	{
 		// A closed cube with flat faces exactly on pixel boundaries. The
 		// half-open convention must give exactly [50,90) x [50,90) x [20,40).
-		final NaiveDoubleMesh raw = new NaiveDoubleMesh();
-		raw.vertices().add( 50, 50, 20 ); // 0
-		raw.vertices().add( 90, 50, 20 ); // 1
-		raw.vertices().add( 90, 90, 20 ); // 2
-		raw.vertices().add( 50, 90, 20 ); // 3
-		raw.vertices().add( 50, 50, 40 ); // 4
-		raw.vertices().add( 90, 50, 40 ); // 5
-		raw.vertices().add( 90, 90, 40 ); // 6
-		raw.vertices().add( 50, 90, 40 ); // 7
-		raw.triangles().add( 0, 3, 2 );
-		raw.triangles().add( 0, 2, 1 );
-		raw.triangles().add( 4, 5, 6 );
-		raw.triangles().add( 4, 6, 7 );
-		raw.triangles().add( 0, 1, 5 );
-		raw.triangles().add( 0, 5, 4 );
-		raw.triangles().add( 1, 2, 6 );
-		raw.triangles().add( 1, 6, 5 );
-		raw.triangles().add( 2, 3, 7 );
-		raw.triangles().add( 2, 7, 6 );
-		raw.triangles().add( 3, 0, 4 );
-		raw.triangles().add( 3, 4, 7 );
-		final BufferMesh mesh = new BufferMesh( 8, 12 );
-		Meshes.calculateNormals( raw, mesh );
+		final BufferMesh mesh = exactIntegerCube( 50, 90, 20, 40 );
 
 		final Img< UnsignedByteType > img = ArrayImgs.unsignedBytes( 128, 128, 64 );
 		final Cursor< UnsignedByteType > c = new MeshCursor<>( img.randomAccess(), mesh, new double[] { 1., 1., 1. } );
@@ -174,6 +153,59 @@ public class MeshCursorTest
 			n++;
 		}
 		assertEquals( 40L * 40 * 20, n );
+	}
+
+	@Test
+	public void testCopyCursorSharesTheIteration()
+	{
+		// Copies must iterate exactly the same voxels as the original.
+		final BufferMesh mesh = exactIntegerCube( 50, 90, 20, 40 );
+		final Img< UnsignedByteType > img = ArrayImgs.unsignedBytes( 128, 128, 64 );
+		final Cursor< UnsignedByteType > c1 = new MeshCursor<>( img.randomAccess(), mesh, new double[] { 1., 1., 1. } );
+		final Cursor< UnsignedByteType > c2 = c1.copy();
+		long n = 0;
+		while ( c2.hasNext() )
+		{
+			c2.fwd();
+			assertTrue( "The original was exhausted before the copy, at " + Util.printCoordinates( c2 ),
+					c1.hasNext() );
+			c1.fwd();
+			assertEquals( c1.getLongPosition( 0 ), c2.getLongPosition( 0 ) );
+			assertEquals( c1.getLongPosition( 1 ), c2.getLongPosition( 1 ) );
+			assertEquals( c1.getLongPosition( 2 ), c2.getLongPosition( 2 ) );
+			n++;
+		}
+		assertEquals( 40L * 40 * 20, n );
+		assertFalse( "The copy was exhausted before the original.", c1.hasNext() );
+	}
+
+	/** A closed cube with flat faces exactly on the specified pixel boundaries. */
+	private static final BufferMesh exactIntegerCube( final int x0, final int x1, final int z0, final int z1 )
+	{
+		final NaiveDoubleMesh raw = new NaiveDoubleMesh();
+		raw.vertices().add( x0, x0, z0 ); // 0
+		raw.vertices().add( x1, x0, z0 ); // 1
+		raw.vertices().add( x1, x1, z0 ); // 2
+		raw.vertices().add( x0, x1, z0 ); // 3
+		raw.vertices().add( x0, x0, z1 ); // 4
+		raw.vertices().add( x1, x0, z1 ); // 5
+		raw.vertices().add( x1, x1, z1 ); // 6
+		raw.vertices().add( x0, x1, z1 ); // 7
+		raw.triangles().add( 0, 3, 2 );
+		raw.triangles().add( 0, 2, 1 );
+		raw.triangles().add( 4, 5, 6 );
+		raw.triangles().add( 4, 6, 7 );
+		raw.triangles().add( 0, 1, 5 );
+		raw.triangles().add( 0, 5, 4 );
+		raw.triangles().add( 1, 2, 6 );
+		raw.triangles().add( 1, 6, 5 );
+		raw.triangles().add( 2, 3, 7 );
+		raw.triangles().add( 2, 7, 6 );
+		raw.triangles().add( 3, 0, 4 );
+		raw.triangles().add( 3, 4, 7 );
+		final BufferMesh mesh = new BufferMesh( 8, 12 );
+		Meshes.calculateNormals( raw, mesh );
+		return mesh;
 	}
 
 	private static final void test( final Img< UnsignedByteType > img, final int expected )
