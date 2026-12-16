@@ -69,7 +69,12 @@ import net.imglib2.mesh.util.SortArray;
 public class ZSlicer
 {
 
-	static final double EPS = 4e-4;
+	/**
+	 * Half the pitch of the slicing grid, relative to the scale of the mesh
+	 * coordinates. Vertices are snapped to even multiples of this value and
+	 * planes to odd multiples, so no vertex ever lies on a plane.
+	 */
+	public static final double EPS = 4e-4;
 
 	public static List< Slice > slices( final Mesh mesh, final double[] zs, final double zScale )
 	{
